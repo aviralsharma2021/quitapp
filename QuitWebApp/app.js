@@ -318,6 +318,9 @@ let storageAvailable = true;
 let lastStorageErrorAt = 0;
 let state = loadState();
 let activeFilter = "all";
+let showAllMilestones = false;
+const tabScrollPositions = new Map();
+let dialogBackground = [];
 let rescueInterval = null;
 let rescueRemaining = 90;
 let rescueRunning = false;
@@ -2048,6 +2051,7 @@ function getSheetFocusableElements(sheet) {
 
 function openAccessibleSheet(sheet, options = {}) {
   if (!sheet) return;
+  restoreDialogBackground();
   const currentFocus = document.activeElement && typeof document.activeElement.focus === "function"
     ? document.activeElement
     : null;
@@ -2057,10 +2061,29 @@ function openAccessibleSheet(sheet, options = {}) {
   pendingDialogReturnFocus = null;
   sheet.classList.remove("hidden");
   sheet.setAttribute("aria-hidden", "false");
+  // Inert only siblings along the ancestor path; never hide a dialog ancestor.
+  let branch = sheet;
+  while (branch.parentElement) {
+    for (const sibling of branch.parentElement.children) {
+      if (sibling === branch || sibling === el.appStatus || sibling.contains?.(el.appStatus)) continue;
+      dialogBackground.push([sibling, sibling.inert]);
+      sibling.inert = true;
+    }
+    branch = branch.parentElement;
+    if (branch === document.body) break;
+  }
   setTimeout(() => {
-    const initial = options.initialFocus || getSheetFocusableElements(sheet)[0];
+    if (activeDialogSheet !== sheet) return;
+    const heading = sheet.querySelector?.("h2");
+    if (heading) heading.setAttribute("tabindex", "-1");
+    const initial = heading || options.initialFocus || getSheetFocusableElements(sheet)[0];
     if (initial && typeof initial.focus === "function") initial.focus();
   }, 0);
+}
+
+function restoreDialogBackground() {
+  dialogBackground.forEach(([node, wasInert]) => { node.inert = wasInert; });
+  dialogBackground = [];
 }
 
 function closeAccessibleSheet(sheet) {
@@ -2068,6 +2091,7 @@ function closeAccessibleSheet(sheet) {
   sheet.classList.add("hidden");
   sheet.setAttribute("aria-hidden", "true");
   if (activeDialogSheet === sheet) {
+    restoreDialogBackground();
     activeDialogSheet = null;
     activeDialogDismissible = true;
     const returnFocus = activeDialogReturnFocus;
@@ -2093,6 +2117,8 @@ function wireDialogAccessibility() {
       else if (sheet === el.nrtSheet) closeNRTSheet();
       else if (sheet === el.nrtLogSheet) closeNRTLogSheet();
       else if (sheet === el.nrtHistorySheet) closeNRTHistorySheet();
+      else if (sheet === el.milestoneModal) deferMilestones();
+      else if (sheet === el.levelUpModal) finishLevelUpSequence();
       return;
     }
     if (event.key !== "Tab") return;
@@ -2100,10 +2126,10 @@ function wireDialogAccessibility() {
     if (!focusable.length) return;
     const first = focusable[0];
     const last = focusable[focusable.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
+    if (event.shiftKey && (document.activeElement === first || !focusable.includes(document.activeElement))) {
       event.preventDefault();
       last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
+    } else if (!event.shiftKey && (document.activeElement === last || !focusable.includes(document.activeElement))) {
       event.preventDefault();
       first.focus();
     }
@@ -2172,8 +2198,14 @@ function closeNRTSheet() {
 
 function openNRTLogSheet() {
   if (!el.nrtLogSheet) return;
-  if (el.nrtHistoryDateTimeInput && !el.nrtHistoryDateTimeInput.value) setNRTLogDateTimeToNow();
+  resetNRTLogDraft();
   openAccessibleSheet(el.nrtLogSheet, { initialFocus: el.nrtHistoryDateTimeInput });
+}
+
+function resetNRTLogDraft() {
+  setNRTLogDateTimeToNow();
+  if (el.nrtPatchEndDateTimeInput) el.nrtPatchEndDateTimeInput.value = "";
+  if (el.nrtHistoryQuantityInput) el.nrtHistoryQuantityInput.value = "1";
 }
 
 function closeNRTLogSheet() {
@@ -2937,7 +2969,7 @@ function saveNRTUsageLog() {
       patchHours: profile.hours,
       patchLabel: getCustomPatchLabel(profile)
     });
-    if (el.nrtHistoryQuantityInput) el.nrtHistoryQuantityInput.value = "1";
+    resetNRTLogDraft();
     closeNRTLogSheet();
     showFeedback(`${getCustomPatchLabel(profile)} logged at ${new Date(log.timestamp).toLocaleString()}.`);
     return log;
@@ -2955,8 +2987,7 @@ function saveNRTUsageLog() {
     removedAt,
     patchHours: product === "patch16" ? 16 : (product === "patch24" ? 24 : 0)
   });
-  if (el.nrtHistoryQuantityInput) el.nrtHistoryQuantityInput.value = "1";
-  if (el.nrtPatchEndDateTimeInput) el.nrtPatchEndDateTimeInput.value = "";
+  resetNRTLogDraft();
   closeNRTLogSheet();
   const patchEndText = isPatchProduct(product) && log.removedAt
     ? `, removed ${new Date(log.removedAt).toLocaleString()}`
@@ -3471,19 +3502,30 @@ function renderNicotineTrendChart() {
 
   const series = getNicotineTrendSeries();
   const canvas = el.nicotineTrendChart;
+  const hasData = series.some((point) => point.source === "actual" || point.source === "planned");
+  const chartWrap = document.getElementById("nicotineChartWrap") || canvas.parentElement;
+  if (chartWrap) chartWrap.hidden = !hasData;
+  const emptyState = document.getElementById("nicotineEmptyState");
+  if (emptyState) emptyState.hidden = hasData;
+  if (!hasData) {
+    if (el.nicotineTrendSummary) el.nicotineTrendSummary.textContent = "Log your first entry to see your daily nicotine trend.";
+    lastNicotineTrendSignature = "";
+    return;
+  }
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
 
   const wrapper = canvas.parentElement;
   const visibleWidth = Math.max(280, wrapper?.clientWidth || canvas.clientWidth || 320);
   const baselineMg = Math.max(0, getBaselineNicotineMg());
-  const signature = `${window.devicePixelRatio || 1}|${visibleWidth}|${baselineMg}|${series.map((point) => `${point.dayKey}:${point.mg}:${point.source}`).join(",")}`;
+  const darkMode = Boolean(window.matchMedia?.("(prefers-color-scheme: dark)").matches);
+  const signature = `${darkMode}|${window.devicePixelRatio || 1}|${visibleWidth}|${baselineMg}|${series.map((point) => `${point.dayKey}:${point.mg}:${point.source}`).join(",")}`;
   if (signature === lastNicotineTrendSignature) return;
   lastNicotineTrendSignature = signature;
 
   const cssWidth = Math.max(visibleWidth, Math.min(1440, Math.max(360, series.length * 18)));
-  const cssHeight = Number(canvas.getAttribute("height") || 220);
-  const dpr = window.devicePixelRatio || 1;
+  const cssHeight = 220;
+  const dpr = Math.max(1, Math.min(3, Number(window.devicePixelRatio) || 1));
 
   canvas.style.width = `${cssWidth}px`;
   canvas.style.height = `${cssHeight}px`;
@@ -3501,13 +3543,18 @@ function renderNicotineTrendChart() {
   const stepX = plotW / Math.max(1, series.length);
   const barW = Math.max(1.2, stepX * 0.72);
   const today = getTodayKey();
+  const chartText = darkMode ? "#c6d7e7" : "#334b60";
+  const chartGrid = darkMode ? "rgba(198, 215, 231, 0.25)" : "rgba(16, 37, 59, 0.16)";
+  canvas.setAttribute("role", "img");
+  canvas.setAttribute("aria-describedby", "nicotineTrendSummary");
+  canvas.setAttribute("aria-label", `Daily nicotine estimates in milligrams. Smoking baseline ${baselineMg.toFixed(1)} milligrams per day.`);
 
   ctx.font = "11px SF Pro Display, sans-serif";
   ctx.textBaseline = "middle";
 
   [0, 0.5, 1].forEach((ratio) => {
     const y = pad.top + plotH * (1 - ratio);
-    ctx.strokeStyle = "rgba(16, 37, 59, 0.12)";
+    ctx.strokeStyle = chartGrid;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(pad.left, y);
@@ -3515,7 +3562,7 @@ function renderNicotineTrendChart() {
     ctx.stroke();
 
     const label = `${Math.round(maxMg * ratio)}mg`;
-    ctx.fillStyle = "rgba(16, 37, 59, 0.62)";
+    ctx.fillStyle = chartText;
     ctx.fillText(label, 2, y);
   });
 
@@ -3553,7 +3600,7 @@ function renderNicotineTrendChart() {
   const todayIndex = series.findIndex((s) => s.dayKey === today);
   if (todayIndex >= 0) {
     const x = pad.left + todayIndex * stepX + stepX / 2;
-    ctx.strokeStyle = "rgba(16, 37, 59, 0.8)";
+    ctx.strokeStyle = chartText;
     ctx.lineWidth = 1.3;
     ctx.beginPath();
     ctx.moveTo(x, pad.top - 2);
@@ -3563,7 +3610,7 @@ function renderNicotineTrendChart() {
 
   const labelIndexes = [0, Math.floor((series.length - 1) / 2), series.length - 1];
   const printed = new Set();
-  ctx.fillStyle = "rgba(16, 37, 59, 0.72)";
+  ctx.fillStyle = chartText;
   ctx.textBaseline = "top";
   labelIndexes.forEach((idx) => {
     if (idx < 0 || idx >= series.length || printed.has(idx)) return;
@@ -3764,7 +3811,7 @@ function showLevelUpModal(data) {
   el.levelUpText.textContent = `Level ${level}`;
   el.levelUpProgressText.textContent = `${progressPct}% to Level ${Math.min(100, level + 1)} • ${xpToNext} XP to go`;
   el.levelUpProgressFill.style.width = `${progressPct}%`;
-  openAccessibleSheet(el.levelUpModal, { dismissible: false, initialFocus: el.levelUpContinueBtn });
+  openAccessibleSheet(el.levelUpModal, { initialFocus: el.levelUpContinueBtn });
 }
 
 function hideLevelUpModal() {
@@ -3778,7 +3825,7 @@ function openMilestoneModal(milestone, fromQueue = false) {
   el.milestoneModalTitle.textContent = milestone.title;
   el.milestoneModalDesc.textContent = milestone.desc;
   el.milestoneModalMeta.textContent = `+${unlockXP} XP`;
-  openAccessibleSheet(el.milestoneModal, { dismissible: false, initialFocus: el.milestoneUnlockBtn });
+  openAccessibleSheet(el.milestoneModal, { initialFocus: el.milestoneUnlockBtn });
 }
 
 function closeMilestoneModal() {
@@ -3959,22 +4006,24 @@ function showNextMilestoneFromQueue() {
 }
 
 function queueMissedMilestones() {
-  if (!hasConfiguredProfile()) return;
-  if (!el.milestoneModal || !el.levelUpModal) return;
-  if (!el.milestoneModal.classList.contains("hidden") || !el.levelUpModal.classList.contains("hidden")) return;
+  // Achievements are reviewed from Milestones, never forced over a logging task.
+  milestoneQueue = [];
+  queueMode = false;
+}
 
-  const ready = getAllMilestones()
-    .filter((m) => isMilestoneUnlocked(m) && !isMilestoneClaimed(m.id) && !isMilestoneSkipped(m.id))
-    .sort((a, b) => getMilestoneSortValue(a) - getMilestoneSortValue(b));
-
-  if (!ready.length) return;
-
-  milestoneQueue = ready;
-  queueMode = true;
-  showNextMilestoneFromQueue();
+function deferMilestones() {
+  milestoneQueue = [];
+  queueMode = false;
+  activeMilestone = null;
+  closeMilestoneModal();
 }
 
 function wireMilestoneActions() {
+  document.getElementById("closeMilestone")?.addEventListener("click", deferMilestones);
+  document.getElementById("showAllMilestones")?.addEventListener("click", () => {
+    showAllMilestones = !showAllMilestones;
+    renderMilestones();
+  });
   el.milestoneList.addEventListener("click", (event) => {
     const target = event.target;
     if (!(target instanceof HTMLElement)) return;
@@ -4147,6 +4196,9 @@ function wireSupportTools() {
 }
 
 function switchTab(tabId) {
+  const scroller = document.querySelector?.(".phone-shell");
+  const previous = document.querySelector?.(".tab-pane.active");
+  if (scroller && previous) tabScrollPositions.set(previous.id, scroller.scrollTop);
   document.querySelectorAll(".nav-item").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.tab === tabId);
     if (btn.dataset.tab === tabId) btn.setAttribute("aria-current", "page");
@@ -4157,6 +4209,12 @@ function switchTab(tabId) {
   });
   window.requestAnimationFrame(() => {
     renderAll();
+    if (scroller) scroller.scrollTop = tabScrollPositions.get(tabId) || 0;
+    const heading = document.getElementById(tabId)?.querySelector?.("h2");
+    if (heading) {
+      heading.setAttribute("tabindex", "-1");
+      heading.focus({ preventScroll: true });
+    }
   });
 }
 
@@ -4180,7 +4238,7 @@ function getHeroMoodText() {
   }
 
   const hours = getElapsedHours();
-  if (hours < 24) return "The first day is expensive. Every clean hour is worth defending.";
+  if (hours < 24) return "Take the first day one hour at a time. Every step counts.";
   if (hours < 72) return "This is the rewiring window. Short urges are not worth the reset.";
   if (hours < 168) return "You are past the first shock. Protect the streak and let momentum work.";
   return "Your quit is compounding. Keep the urge temporary and the identity permanent.";
@@ -4219,12 +4277,12 @@ function getProtectionStatus() {
     };
   }
 
-  const tone = clamped <= 2 ? "Vulnerable" : clamped === 3 ? "Steady" : clamped === 4 ? "Protected" : "Locked";
+  const tone = clamped <= 2 ? "Building" : clamped === 3 ? "Steady" : clamped === 4 ? "Supported" : "Strong";
   let title = "The next urge is not worth the progress you already own.";
   let copy = "You start each day with momentum. Build protection by using rescue early, finishing small quests, and keeping your support tools close.";
   if (clamped <= 2) {
-    title = "Your run is still exposed. One small win right now changes the day.";
-    copy = "Use rescue before the craving peaks, then stack one quest or support action so the quit feels defended, not fragile.";
+    title = "Take your next small step. Every smoke-free moment counts.";
+    copy = "Try a rescue, a small daily quest or your planned support. Choose what helps you right now.";
   } else if (clamped === 3) {
     title = "You have momentum now. The smart move is to keep it expensive to lose.";
     copy = "You are not chasing perfection. You are making the next cigarette feel smaller than what you would give up.";
@@ -4240,7 +4298,7 @@ function getProtectionStatus() {
     pill: `${tone} ${clamped}/${total}`,
     title,
     copy,
-    lossText: `Protect today and ${rewardText} gets closer. A cigarette buys minutes and asks for your chain, trust, and next unlock in return.`
+    lossText: `Take today one step at a time. ${rewardText} is your next reward, and support is here whenever you need it.`
   };
 }
 
@@ -4319,14 +4377,17 @@ function renderAll() {
   el.moneySaved.textContent = formatMoney(getMoneySaved());
   el.nrtSpent.textContent = formatMoney(getNRTSpent());
   if (el.netSavings) el.netSavings.textContent = formatMoney(getMoneySaved() - getNRTSpent());
-  if (el.nicotineToday) el.nicotineToday.textContent = `~${getCurrentNicotineEquivalentMg().toFixed(1)} mg`;
+  const hasTodayData = hasNicotineLogForDay() || getSmokingNicotineMgForDay() > 0;
+  if (el.nicotineToday) el.nicotineToday.textContent = hasTodayData ? `~${getCurrentNicotineEquivalentMg().toFixed(1)} mg` : "Not logged";
   const reduction = getNicotineReductionPct();
   el.nicotineReduction.textContent = reduction == null ? "NRT not logged" : `~${Math.round(reduction)}%`;
   if (el.nrtQuickSummary) {
     const dayTotals = getNRTLogTotalsForDay();
     const smokingMg = getSmokingNicotineMgForDay();
     const totalEquivalent = getCurrentNicotineEquivalentMg();
-    el.nrtQuickSummary.textContent = `Today: ~${totalEquivalent.toFixed(1)} mg estimated • ${dayTotals.nicotine.toFixed(1)} mg NRT label delivery • ${smokingMg.toFixed(1)} mg from logged smoking.`;
+    el.nrtQuickSummary.textContent = hasTodayData
+      ? `Today: ~${totalEquivalent.toFixed(1)} mg estimated • ${dayTotals.nicotine.toFixed(1)} mg from nicotine replacement • ${smokingMg.toFixed(1)} mg from logged smoking.`
+      : "No nicotine use logged today.";
   }
   if (el.nrtConfigNote) {
     const effective = getCurrentNicotineEquivalentMg();
@@ -4420,11 +4481,40 @@ function renderQuests() {
 
 function renderMilestones() {
   const all = getAllMilestones();
-  const filtered = all.filter((m) => activeFilter === "all" || m.type === activeFilter);
+  let filtered = all.filter((m) => !showAllMilestones || activeFilter === "all" || m.type === activeFilter);
 
   filtered.sort((a, b) => getMilestoneSortValue(a) - getMilestoneSortValue(b));
 
   el.milestoneList.innerHTML = "";
+  const sections = new Map();
+  const toggle = document.getElementById("showAllMilestones");
+  if (toggle) {
+    toggle.textContent = showAllMilestones ? "Show my progress" : "View all milestones";
+    toggle.setAttribute("aria-expanded", String(showAllMilestones));
+  }
+  const filters = document.getElementById("milestoneFilters");
+  if (filters) filters.hidden = !showAllMilestones;
+  if (!showAllMilestones) {
+    const ready = filtered.filter((m) => isMilestoneUnlocked(m) && !isMilestoneClaimed(m.id) && !isMilestoneSkipped(m.id));
+    const next = filtered.filter((m) => !isMilestoneUnlocked(m)).slice(0, 3);
+    const completed = filtered.filter((m) => isMilestoneClaimed(m.id));
+    filtered = [...ready, ...next, ...completed];
+    for (const [title, entries] of [["Ready now", ready], ["Next three", next], ["Completed", completed]]) {
+      const group = document.createElement(title === "Completed" ? "details" : "section");
+      group.className = "milestone-group";
+      const heading = document.createElement(title === "Completed" ? "summary" : "h3");
+      heading.textContent = `${title} (${entries.length})`;
+      group.appendChild(heading);
+      if (!entries.length) {
+        const note = document.createElement("p");
+        note.className = "subtle";
+        note.textContent = title === "Ready now" ? "Your next achievements will appear here when ready." : "Your progress will appear here.";
+        group.appendChild(note);
+      }
+      el.milestoneList.appendChild(group);
+      entries.forEach((m) => sections.set(m.id, group));
+    }
+  }
 
   filtered.forEach((m) => {
     const unlocked = isMilestoneUnlocked(m);
@@ -4466,6 +4556,6 @@ function renderMilestones() {
       }
     `;
 
-    el.milestoneList.appendChild(card);
+    (sections.get(m.id) || el.milestoneList).appendChild(card);
   });
 }

@@ -9,7 +9,11 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="QuitQuest" />
   <title>QuitQuest - Smoke & Vape Quit Game</title>
-  <link rel="stylesheet" href="styles.css?v=20261209-iphone-ux-v4" />
+  <meta name="description" content="Track your quit journey, manage cravings and record nicotine replacement privately in your browser." />
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="stylesheet" href="styles.css?v=20261209-iphone-ux-v5" />
 </head>
 <body>
   <div class="ambient">
@@ -32,9 +36,9 @@
           <span id="welcomeModePill" class="pill">Choose</span>
         </div>
         <div class="welcome-choice-grid">
-          <button class="mode-choice primary-btn" data-onboarding-mode="already_quit">I Already Quit</button>
-          <button class="mode-choice secondary-btn" data-onboarding-mode="quit_now">I Quit Now</button>
-          <button class="mode-choice secondary-btn" data-onboarding-mode="planning_to_quit">I Am Planning To Quit</button>
+          <button class="mode-choice secondary-btn" aria-pressed="false" data-onboarding-mode="already_quit">I already quit</button>
+          <button class="mode-choice secondary-btn" aria-pressed="false" data-onboarding-mode="quit_now">I quit now</button>
+          <button class="mode-choice secondary-btn" aria-pressed="false" data-onboarding-mode="planning_to_quit">I am planning to quit</button>
         </div>
       </section>
 
@@ -235,28 +239,12 @@
             <span class="summary-hint">Logs, trends and history</span>
           </summary>
           <div class="support-tools-body">
-            <section class="card nrt-trend-card">
-              <div class="section-head">
-                <h2>Nicotine Trend</h2>
-                <span class="pill">Scroll chart</span>
-              </div>
-              <p class="subtle">Review your estimated daily nicotine and taper direction.</p>
-              <p id="nrtQuickSummary" class="subtle"></p>
-              <p id="nrtConfigNote" class="subtle"></p>
-              <div class="nrt-plan-wrap nrt-trend-priority">
-                <div class="trend-canvas-wrap">
-                  <canvas id="nicotineTrendChart" height="220"></canvas>
-                </div>
-                <p id="nicotineTrendSummary" class="subtle"></p>
-              </div>
-            </section>
-
             <section class="card">
               <div class="section-head">
-                <h2>NRT Logbook</h2>
+                <h2>Nicotine replacement</h2>
                 <span class="pill">Support</span>
               </div>
-              <p class="subtle">Log current or past NRT use, remove an active patch, or review history.</p>
+              <p class="subtle">Log a patch, gum or other nicotine replacement (NRT), now or for an earlier time.</p>
               <div id="activePatchList" class="active-patch-list"></div>
               <div class="quick-patch-grid nrt-card-actions">
                 <button id="openNRTLogSheet" class="primary-btn">Log NRT</button>
@@ -274,6 +262,20 @@
                 <p id="quickPatchInfo" class="subtle"></p>
               </div>
             </section>
+            <section class="card nrt-trend-card">
+              <div class="section-head">
+                <h2>Nicotine trend</h2>
+              </div>
+              <p id="nrtQuickSummary" class="subtle"></p>
+              <p id="nrtConfigNote" class="subtle"></p>
+              <div class="nrt-plan-wrap nrt-trend-priority">
+                <p id="nicotineEmptyState" class="chart-empty-state" hidden>No nicotine trend yet. Add your first entry using the nicotine replacement tools above.</p>
+                <div id="nicotineChartWrap" class="trend-canvas-wrap" tabindex="0" role="region" aria-label="Daily nicotine chart. Scroll horizontally for more dates.">
+                  <canvas id="nicotineTrendChart" height="220" role="img" aria-label="Estimated daily nicotine in milligrams" aria-describedby="nicotineTrendSummary">Daily nicotine values are summarized below.</canvas>
+                </div>
+                <p id="nicotineTrendSummary" class="subtle"></p>
+              </div>
+            </section>
           </div>
         </details>
 	    </section>
@@ -282,12 +284,12 @@
       <section class="card">
         <div class="section-head">
           <h2>Milestones</h2>
-          <span class="pill">Dense mode</span>
         </div>
-        <p class="subtle">Daily through day 14, then still frequent so day-8+ stays rewarding.</p>
+        <p class="subtle">Celebrate what is ready and see your next small steps.</p>
+        <button id="showAllMilestones" class="secondary-btn" type="button" aria-expanded="false">View all milestones</button>
       </section>
 
-      <section class="chips-row">
+      <section id="milestoneFilters" class="chips-row">
         <button class="chip filter active" data-filter="all">All</button>
         <button class="chip filter" data-filter="prep">Prep</button>
         <button class="chip filter" data-filter="health">Health</button>
@@ -379,6 +381,7 @@
         <section class="backup-panel" aria-labelledby="backupTitle">
           <h3 id="backupTitle">Local progress backup</h3>
           <p class="subtle">Progress stays in this browser. Export a private JSON backup before changing phones, clearing site data, or restoring another backup.</p>
+          <p class="subtle">Restore accepts a QuitQuest .json backup and replaces the progress in this browser. You will be asked to confirm before anything changes.</p>
           <div class="storage-health" aria-live="polite">
             <span id="storageHealth">Checking browser storage…</span>
             <span id="lastBackupStatus">No backup exported yet.</span>
@@ -475,14 +478,13 @@
 	          <h2 id="nrtLogSheetTitle">Log NRT</h2>
 	          <button id="closeNRTLog" class="chip-btn">Done</button>
 	        </div>
-	        <p class="subtle">Use this for current or backdated entries. Patch entries stay one patch per log to avoid accidental multi-apply mistakes.</p>
-	        <div class="nrt-prod">
-	          <p class="nrt-prod-title">Now or Historical Entry</p>
+	        <p class="subtle">Log nicotine replacement now or at an earlier time. Log one patch at a time.</p>
+	        <div class="nrt-prod nrt-entry-fields">
 	          <label><span id="nrtLogDateTimeLabel">Log date/time</span>
 	            <input id="nrtHistoryDateTimeInput" type="datetime-local" />
 	          </label>
 	          <button id="nrtHistoryUseNowBtn" class="secondary-btn">Use Current Time</button>
-	          <label>NRT type
+	          <label>Product
 	            <select id="nrtHistoryTypeSelect"></select>
 	          </label>
 	          <label>Quantity
@@ -495,10 +497,9 @@
 	            <button id="nrtPatchEndUseNowBtn" class="secondary-btn" type="button">Use Current Time as Removal</button>
 	            <p class="subtle">Leave blank if the patch is still on. You can remove it later from the active patch card or History.</p>
 	          </div>
-	          <div class="sheet-actions split-actions">
-	            <button id="undoLastNRTLog" class="secondary-btn">Undo Last Log</button>
-	            <button id="nrtHistoryLogBtn" class="primary-btn">Log Entry</button>
-	          </div>
+	        </div>
+	        <div class="sheet-actions nrt-entry-actions">
+	          <button id="nrtHistoryLogBtn" class="primary-btn">Log entry</button>
 	        </div>
 	      </div>
 	    </section>
@@ -510,7 +511,8 @@
 	          <h2 id="nrtHistorySheetTitle">NRT History</h2>
 	          <button id="closeNRTHistory" class="chip-btn">Done</button>
 	        </div>
-	        <p class="subtle">Patch entries show start, removal, wear time, and that day’s prorated nicotine estimate. Remove an active patch here or swipe left to delete an entry.</p>
+	        <p class="subtle">Review patch start, removal and wear time. Remove an active patch or delete an incorrect entry here.</p>
+	        <button id="undoLastNRTLog" class="secondary-btn">Undo last log</button>
 	        <div id="nrtLogList" class="timeline"></div>
 	      </div>
 	    </section>
@@ -518,8 +520,10 @@
     <section id="milestoneModal" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="milestoneModalTitle" aria-hidden="true">
       <div class="sheet-backdrop"></div>
       <div class="sheet-card milestone-sheet">
-        <p class="small-label">Milestone Ready</p>
-        <h2 id="milestoneModalTitle">Unlock Milestone</h2>
+        <div class="section-head sheet-header">
+          <h2 id="milestoneModalTitle">Unlock milestone</h2>
+          <button id="closeMilestone" class="chip-btn" type="button">Review later</button>
+        </div>
         <p id="milestoneModalDesc" class="subtle"></p>
         <p id="milestoneModalMeta" class="subtle"></p>
         <div class="rescue-actions">
@@ -557,6 +561,6 @@
     </nav>
   </main>
 
-  <script src="app.js?v=20261209-iphone-ux-v4"></script>
+  <script src="app.js?v=20261209-iphone-ux-v5"></script>
 </body>
 </html>
