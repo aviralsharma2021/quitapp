@@ -26,6 +26,7 @@ function makeElement() {
     getAttribute() { return null; },
     querySelector() { return null; },
     querySelectorAll() { return []; },
+    querySelector() { return null; },
     getBoundingClientRect() { return { width: 360, height: 220, left: 0, top: 0 }; },
     getContext() { return null; }
   };
@@ -98,9 +99,24 @@ function loadApp() {
       getNicotineMilestones,
       updateDailyNicotineHistory,
       validateBackupPayload,
+      exportQuitBackup,
+      importQuitBackup,
+      readSavedState() { return JSON.parse(localStorage.getItem(STORAGE_KEY)); },
+      setReload(fn) { window.location.reload = fn; },
+      setConfirm(fn) { window.confirm = fn; },
+      captureExport(fn) { URL.createObjectURL = (blob) => { fn(blob); return "blob:test"; }; },
       reviewSlipLogEntry,
       confirmSlipLogEntry,
       undoLastSlip,
+      openNRTLogSheet,
+      queueMissedMilestones,
+      deferMilestones,
+      switchTab,
+      getElement(id) { return document.getElementById(id); },
+      setQuery(fn) { document.querySelector = fn; },
+      setAnimationFrame(fn) { window.requestAnimationFrame = fn; },
+      drawChart(dpr) { window.devicePixelRatio = dpr; lastNicotineTrendSignature = ""; renderNicotineTrendChart(); },
+      modalState() { return { active: activeDialogSheet, queue: milestoneQueue.length, queueMode }; },
       setElementValue(id, value) { document.getElementById(id).value = value; },
       setState(next) { state = { ...JSON.parse(JSON.stringify(DEFAULT_STATE)), ...next }; },
       getState() { return JSON.parse(JSON.stringify(state)); }
@@ -109,6 +125,67 @@ function loadApp() {
   vm.runInContext(source, context, { filename: appPath });
   return context.__testApi;
 }
+
+test("chart pixel backing stays bounded across repeated high-DPR renders", () => {
+  const api = loadApp();
+  const now = new Date().toISOString();
+  api.setState({ quitDate: now, nrtLogs: [{ id: "gum", product: "gum", timestamp: now, quantity: 1, nicotineMg: 2, cost: 0 }] });
+  api.updateDailyNicotineHistory();
+  const canvas = api.getElement("nicotineTrendChart");
+  const ctx = new Proxy({}, { get(target, prop) { return target[prop] || (() => {}); } });
+  canvas.getContext = () => ctx;
+  canvas.parentElement = { clientWidth: 390 };
+  canvas.getAttribute = () => String(canvas.height || 220);
+  for (let i = 0; i < 12; i += 1) {
+    api.drawChart(3);
+    assert.equal(canvas.height, 660);
+    assert.equal(canvas.style.height, "220px");
+    assert.ok(canvas.width <= 4320);
+  }
+  api.setState({});
+  api.drawChart(3);
+  assert.equal(api.getElement("nicotineChartWrap").hidden, true);
+  assert.equal(api.getElement("nicotineEmptyState").hidden, false);
+});
+
+test("new NRT entries discard prior historical timestamps and removal", () => {
+  const api = loadApp();
+  api.setElementValue("nrtHistoryDateTimeInput", "2020-01-01T08:00");
+  api.setElementValue("nrtPatchEndDateTimeInput", "2020-01-01T20:00");
+  api.setElementValue("nrtHistoryQuantityInput", "5");
+  api.openNRTLogSheet();
+  assert.ok(Math.abs(new Date(api.getElement("nrtHistoryDateTimeInput").value).getTime() - Date.now()) < 60000);
+  assert.equal(api.getElement("nrtPatchEndDateTimeInput").value, "");
+  assert.equal(api.getElement("nrtHistoryQuantityInput").value, "1");
+});
+
+test("ready milestones do not open a dialog or change achievement state", () => {
+  const api = loadApp();
+  api.setState({ quitDate: "2020-01-01T08:00:00Z", profileCompleted: true });
+  const before = api.getState();
+  api.queueMissedMilestones();
+  assert.equal(api.modalState().active, null);
+  assert.equal(api.modalState().queue, 0);
+  api.deferMilestones();
+  assert.deepEqual(api.getState(), before);
+});
+
+test("tab navigation restores independent scroll positions", () => {
+  const api = loadApp();
+  const scroller = { scrollTop: 600 };
+  let current = "homeTab";
+  api.setQuery(selector => selector === ".phone-shell" ? scroller : selector === ".tab-pane.active" ? { id: current } : null);
+  api.setAnimationFrame(fn => fn());
+  api.switchTab("cravingTab");
+  assert.equal(scroller.scrollTop, 0);
+  current = "cravingTab";
+  scroller.scrollTop = 120;
+  api.switchTab("homeTab");
+  assert.equal(scroller.scrollTop, 600);
+  current = "homeTab";
+  api.switchTab("cravingTab");
+  assert.equal(scroller.scrollTop, 120);
+});
 
 test("uses the local calendar day at the Dubai midnight boundary", () => {
   const api = loadApp();
@@ -274,6 +351,34 @@ test("backup validation restores known fields and rejects inconsistent dates", (
   }, new Date("2026-12-09T12:00:00.000Z").getTime()), /Invalid smoking event date/);
 });
 
+test("exported JSON restores through the actual file import flow; cancel and malformed files preserve saved progress", async () => {
+  const api = loadApp();
+  const quitDate = new Date(Date.now() - 86400000).toISOString();
+  api.setState({ quitDate, profileCompleted: true, activeXP: 35, customPatchProfiles: [], nrtLogs: [], smokeEvents: [] });
+  let exported;
+  api.captureExport(blob => { exported = blob; });
+  api.exportQuitBackup();
+  assert.ok(exported instanceof Blob);
+  const original = JSON.parse(await exported.text());
+  assert.equal(original.state.activeXP, 35);
+  let reloads = 0;
+  api.setReload(() => { reloads += 1; });
+  const input = { value: "backup.json", files: [exported] };
+  await api.importQuitBackup({ target: input });
+  assert.deepEqual(api.readSavedState(), original.state);
+  assert.equal(reloads, 1);
+  assert.equal(input.value, "");
+  const saved = api.readSavedState();
+  api.setConfirm(() => false);
+  await api.importQuitBackup({ target: { value: "backup.json", files: [exported] } });
+  assert.deepEqual(api.readSavedState(), saved);
+  assert.equal(reloads, 1);
+  api.setConfirm(() => true);
+  await api.importQuitBackup({ target: { value: "bad.json", files: [new Blob(["{broken JSON"])] } });
+  assert.deepEqual(api.readSavedState(), saved);
+  assert.equal(reloads, 1);
+});
+
 test("the interface exposes hardened mobile smoking, patch, and backup controls", () => {
   const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
   const css = fs.readFileSync(path.join(__dirname, "..", "styles.css"), "utf8");
@@ -287,8 +392,8 @@ test("the interface exposes hardened mobile smoking, patch, and backup controls"
   }
   assert.match(html, /Estimated Nicotine Reduction/);
   assert.match(html, /role="dialog" aria-modal="true"/);
-  assert.match(html, /app\.js\?v=20261209-iphone-ux-v4/);
-  assert.match(html, /styles\.css\?v=20261209-iphone-ux-v4/);
+  assert.match(html, /app\.js\?v=20261209-iphone-ux-v5/);
+  assert.match(html, /styles\.css\?v=20261209-iphone-ux-v5/);
   assert.match(css, /\.welcome-gate\[hidden\]\s*\{\s*display:\s*none;/);
   assert.match(css, /\.welcome-form-card\[hidden\]\s*\{\s*display:\s*none;/);
   assert.match(css, /@media \(pointer: coarse\)/);
