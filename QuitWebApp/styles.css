@@ -13,6 +13,8 @@
   --surface-strong: rgba(255, 255, 255, 0.94);
   --surface-soft: rgba(19, 37, 60, 0.045);
   --surface-soft-2: rgba(255, 255, 255, 0.58);
+  --surface-history: #f3f8f7;
+  --surface-history-row: #e8f0ef;
   --app-viewport-height: 100dvh;
   --focus-ring: 0 0 0 3px rgba(16, 198, 162, 0.34);
 }
@@ -684,6 +686,29 @@ input[aria-invalid="true"] {
   gap: 10px;
 }
 
+.milestone-group > h3,
+.milestone-group > summary {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.milestone-group > * + * {
+  margin-top: 12px;
+}
+
+.milestone-group + .milestone-group {
+  margin-top: 12px;
+}
+
+.milestone-group > summary {
+  min-height: 44px;
+  cursor: pointer;
+}
+
+#showAllMilestones {
+  margin-top: 12px;
+}
+
 .mile {
   padding: 12px;
   border-radius: 16px;
@@ -732,7 +757,8 @@ input[aria-invalid="true"] {
   display: block;
   margin-top: 8px;
   color: #0b8d90;
-  text-decoration: none;
+  text-decoration: underline;
+  text-underline-offset: .2em;
   font-size: 0.84rem;
 }
 
@@ -1159,8 +1185,8 @@ label {
 
 .trend-canvas-wrap {
   border-radius: 12px;
-  border: 1px solid rgba(16, 37, 59, 0.14);
-  background: rgba(255, 255, 255, 0.32);
+  border: 1px solid var(--card-border);
+  background: var(--surface-history);
   overflow-x: auto;
   overflow-y: hidden;
   -webkit-overflow-scrolling: touch;
@@ -1225,7 +1251,7 @@ label {
 }
 
 .nrt-card-actions {
-  margin-top: 2px;
+  margin-top: 16px;
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
@@ -1241,17 +1267,16 @@ label {
 }
 
 .patch-strip-card {
-  border: 1px solid rgba(16, 37, 59, 0.12);
+  border: 1px solid var(--card-border);
   border-radius: 16px;
-  background: rgba(255, 255, 255, 0.42);
+  background: var(--surface-history);
   padding: 12px;
   display: grid;
   gap: 8px;
 }
 
 .patch-strip-card.selected {
-  border-color: rgba(16, 198, 162, 0.26);
-  box-shadow: 0 10px 22px rgba(16, 198, 162, 0.12);
+  border-color: #148977;
 }
 
 .patch-strip-meta {
@@ -1269,9 +1294,9 @@ label {
 }
 
 .log-day {
-  border: 1px solid rgba(16, 37, 59, 0.12);
+  border: 1px solid var(--card-border);
   border-radius: 16px;
-  background: rgba(255, 255, 255, 0.42);
+  background: var(--surface-history);
   overflow: hidden;
 }
 
@@ -1323,22 +1348,26 @@ label {
   right: 0;
   bottom: 0;
   width: 92px;
+  padding: 8px;
   border: 0;
   border-radius: 0;
   background: linear-gradient(180deg, rgba(255, 110, 98, 0.94), rgba(239, 72, 54, 0.94));
   color: #fff;
   font-weight: 700;
+  font-size: .8125rem;
+  line-height: 1.35;
+  overflow-wrap: normal;
 }
 
 .log-entry-surface {
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) minmax(52px, 72px);
   gap: 10px;
   padding: 9px 10px;
   border-radius: 12px;
-  background: rgba(16, 37, 59, 0.04);
+  background: var(--surface-history-row);
   transition: transform 0.18s ease;
   will-change: transform;
 }
@@ -1367,6 +1396,7 @@ label {
   text-align: right;
   font-size: 0.77rem;
   color: var(--text);
+  font-variant-numeric: tabular-nums;
 }
 
 .coach-card {
@@ -1381,7 +1411,7 @@ label {
 
 .coach-step {
   display: grid;
-  grid-template-columns: 32px 1fr;
+  grid-template-columns: 32px minmax(0, 1fr);
   gap: 10px;
   align-items: start;
   padding: 10px;
@@ -1518,6 +1548,8 @@ textarea {
     --shadow: 0 18px 42px rgba(0, 0, 0, 0.4);
     --surface-strong: rgba(6, 11, 20, 0.94);
     --surface-soft: rgba(255, 255, 255, 0.06);
+    --surface-history: #102331;
+    --surface-history-row: #183343;
   }
 
   html,
@@ -1678,10 +1710,6 @@ textarea {
   }
 
   .protect-actions {
-    grid-template-columns: 1fr;
-  }
-
-  .coach-step {
     grid-template-columns: 1fr;
   }
 
@@ -2092,6 +2120,12 @@ select {
   line-height: 1.5;
 }
 
+.profile-section-title {
+  margin: 24px 0 8px;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
 .sheet-card input,
 .sheet-card select {
   width: 100%;
@@ -2179,6 +2213,7 @@ select {
 }
 
 .quick-patch-wrap {
+  margin-top: 20px;
   padding: 18px 0 0;
   border: 0;
   border-top: 1px solid var(--card-border);
