@@ -168,5 +168,6 @@ test("the interface exposes streak, profile datetime, and backup controls", () =
     assert.match(html, new RegExp(`id=["']${id}["']`));
   }
   assert.match(html, /Estimated Nicotine Reduction/);
+  assert.match(html, /app\.js\?v=20261209-quit-tracking-v2/);
   assert.match(css, /\.welcome-gate\[hidden\]\s*\{\s*display:\s*none;/);
 });
