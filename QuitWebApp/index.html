@@ -9,11 +9,11 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="QuitQuest" />
   <title>QuitQuest - Smoke & Vape Quit Game</title>
-  <meta name="description" content="Track your quit journey, manage cravings and record nicotine replacement privately in your browser." />
+  <meta name="description" content="Build your smoke-free life, get through cravings and manage nicotine replacement privately in your browser." />
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="stylesheet" href="styles.css?v=20261210-iphone-ux-v10" />
+  <link rel="stylesheet" href="styles.css?v=20261210-iphone-ux-v11" />
 </head>
 <body>
   <div class="ambient">
@@ -94,7 +94,7 @@
       <div>
         <h1>QuitQuest</h1>
       </div>
-      <button id="openProfile" class="chip-btn">Profile</button>
+      <button id="openProfile" class="chip-btn">My quit</button>
     </header>
 
     <div id="appStatus" class="app-status" role="status" aria-live="polite" aria-atomic="true" hidden>
@@ -109,13 +109,13 @@
         <p class="journey-context">Original quit journey <span id="timeClean">00:00:00</span></p>
         <p id="heroMood" class="hero-mood">You are building something worth protecting.</p>
         <button id="protectRunBtn" class="primary-btn">Start craving rescue</button>
-        <button id="homeSmokingBtn" class="text-action" type="button">Log smoking</button>
+        <button id="homeSmokingBtn" class="text-action" type="button">I smoked</button>
       </section>
 
       <section class="card home-support">
         <h2>Nicotine &amp; patches</h2>
-        <p id="homePatchStatus" class="subtle">Log what you use, including when you put on or remove a patch.</p>
-        <button id="homeNRTBtn" class="secondary-btn" type="button">Log or manage nicotine</button>
+        <p id="homePatchStatus" class="subtle">Keep your patch times and nicotine use up to date, even if you forgot earlier.</p>
+        <button id="homeNRTBtn" class="secondary-btn" type="button">Manage nicotine replacement</button>
       </section>
 
       <dl class="home-impact">
@@ -135,7 +135,7 @@
             <div><dt>Cravings resisted</dt><dd id="cravingsResisted">0</dd></div>
             <div><dt>Quit shields</dt><dd id="shieldCount">0</dd></div>
             <div><dt>Support invested</dt><dd id="nrtSpent">$0.00</dd></div>
-            <div><dt>Estimated nicotine reduction</dt><dd id="nicotineReduction">NRT not logged</dd></div>
+            <div><dt>Estimated nicotine reduction</dt><dd id="nicotineReduction">No use added today</dd></div>
           </dl>
           <section class="progress-section">
             <div class="section-head"><h3>Daily support</h3><span id="protectPill" class="pill">Building 1/5</span></div>
@@ -194,8 +194,8 @@
         </details>
 
         <div class="rescue-actions">
-          <button id="logResisted" class="secondary-btn">Log "I resisted" (+XP)</button>
-          <button id="logSlip" class="danger-btn">Log smoking</button>
+          <button id="logResisted" class="secondary-btn">I resisted</button>
+          <button id="logSlip" class="danger-btn">I smoked</button>
         </div>
 
 	        <p id="rescueFeedback" class="feedback" role="status" aria-live="polite"></p>
@@ -203,7 +203,7 @@
 
         <details id="smokingHistory" class="card history-details">
           <summary>Smoking history and corrections</summary>
-          <p class="subtle">Correct the time or amount of a smoking entry, or delete an entry logged by mistake. Your daily estimates and current streak update with the correction; your original quit date stays unchanged.</p>
+          <p class="subtle">Change when or how much you smoked, or delete a mistake. Your daily estimates and smoke-free streak update with your changes. Your original quit date stays the same.</p>
           <p id="smokingHistoryFeedback" class="feedback" role="alert"></p>
           <div id="smokingHistoryList" class="timeline"></div>
         </details>
@@ -221,7 +221,7 @@
         <details id="supportTools" class="support-tools">
           <summary>
             <span>Nicotine &amp; patch tools</span>
-            <span class="summary-hint">Logs, trends and history</span>
+            <span class="summary-hint">Patches, trends and history</span>
           </summary>
           <div class="support-tools-body">
             <section class="card">
@@ -229,20 +229,20 @@
                 <h2>Nicotine replacement</h2>
                 <span class="pill">Support</span>
               </div>
-              <p class="subtle">Log a patch, gum or other nicotine replacement (NRT), now or for an earlier time.</p>
+              <p class="subtle">Using a patch, gum or other nicotine replacement? Add it now or choose an earlier time.</p>
               <div id="activePatchList" class="active-patch-list"></div>
               <div class="quick-patch-grid nrt-card-actions">
-                <button id="openNRTLogSheet" class="primary-btn">Log NRT</button>
+                <button id="openNRTLogSheet" class="primary-btn">Use nicotine replacement</button>
                 <button id="openNRTHistorySheet" class="secondary-btn">History</button>
-                <button id="openNRTSheet" class="secondary-btn">Patch Profiles</button>
+                <button id="openNRTSheet" class="secondary-btn">My patches</button>
               </div>
 
               <div class="quick-patch-wrap">
-                <p class="nrt-prod-title">Quick Apply Saved Patches</p>
+                <p class="nrt-prod-title">Your usual patches</p>
                 <div id="quickApplyCustomPatchList" class="patch-strip"></div>
                 <div class="quick-patch-grid">
-                  <button id="quickLogPatch24" class="secondary-btn">Apply Built-in Patch 24h</button>
-                  <button id="quickLogPatch16" class="secondary-btn">Apply Built-in Patch 16h</button>
+                  <button id="quickLogPatch24" class="secondary-btn">Put on 24-hour patch</button>
+                  <button id="quickLogPatch16" class="secondary-btn">Put on 16-hour patch</button>
                 </div>
                 <p id="quickPatchInfo" class="subtle"></p>
               </div>
@@ -253,7 +253,7 @@
               </div>
               <p id="nrtQuickSummary" class="subtle"></p>
               <div class="nrt-plan-wrap nrt-trend-priority">
-                <p id="nicotineEmptyState" class="chart-empty-state" hidden>No nicotine trend yet. Add your first entry using the nicotine replacement tools above.</p>
+                <p id="nicotineEmptyState" class="chart-empty-state" hidden>Your nicotine trend will appear after you add what you used.</p>
                 <div id="nicotineChartWrap" class="trend-canvas-wrap" tabindex="0" role="region" aria-label="Daily nicotine chart. Scroll horizontally for more dates.">
                   <canvas id="nicotineTrendChart" height="220" role="img" aria-label="Estimated daily nicotine in milligrams" aria-describedby="nicotineTrendSummary">Daily nicotine values are summarized below.</canvas>
                 </div>
@@ -328,17 +328,17 @@
       <div class="sheet-backdrop" id="closeProfileBackdrop"></div>
       <div class="sheet-card">
         <div class="section-head sheet-header">
-          <h2 id="profileSheetTitle">Profile Setup</h2>
+          <h2 id="profileSheetTitle">My quit</h2>
           <button id="closeProfile" class="chip-btn">Cancel</button>
         </div>
-        <p class="subtle">Save your changes below. Cancel closes this form without saving edits.</p>
-        <label>Original quit date/time (preserved after slips)
+        <p class="subtle">Your quit date, past habits and progress live here.</p>
+        <label>When you first quit
           <input id="quitDateInput" type="datetime-local" required aria-describedby="profileFeedback" />
         </label>
         <label>Last cigarette after quitting (optional)
           <input id="lastSmokeAtInput" type="datetime-local" />
         </label>
-        <p class="subtle">A slip keeps your original quit journey but updates the current smoke-free streak. If you logged a slip in an older app version, enter the actual last-cigarette time here.</p>
+        <p class="subtle">A slip starts a new smoke-free streak. Your original quit date stays the same. If your last cigarette is missing, add its time here.</p>
         <label>Product
           <select id="productTypeInput">
             <option value="cigarettes">Cigarettes</option>
@@ -374,9 +374,9 @@
           </select>
         </label>
         <p id="baselineEstimateText" class="subtle">Estimated baseline nicotine: 0 mg/day</p>
-        <p class="subtle">Configure and log NRT in the Crave tab.</p>
+        <p class="subtle">Manage your patches and other nicotine replacement in the Crave tab.</p>
         <p id="profileFeedback" class="feedback" role="alert" aria-live="assertive"></p>
-        <button id="saveProfile" class="primary-btn">Save Profile</button>
+        <button id="saveProfile" class="primary-btn">Save changes</button>
         <section class="backup-panel" aria-labelledby="backupTitle">
           <h3 id="backupTitle">Local progress backup</h3>
           <p class="subtle">Progress stays in this browser. Export a private JSON backup before changing phones, clearing site data, or restoring another backup.</p>
@@ -399,25 +399,25 @@
         <div class="sheet-backdrop" id="closeSlipBackdrop"></div>
         <div class="sheet-card">
           <div class="section-head sheet-header">
-            <h2 id="slipSheetTitle">Log Smoking</h2>
+            <h2 id="slipSheetTitle">I smoked</h2>
             <button id="closeSlip" class="chip-btn">Cancel</button>
           </div>
           <div id="slipEntryFields">
-            <p class="subtle">Record what happened without losing your original quit date. Your current smoke-free streak will restart from the time you enter.</p>
+            <p class="subtle">A slip does not erase your progress. Tell us when it happened to keep your smoke-free timer accurate.</p>
             <label>When did you smoke?
               <input id="slipDateTimeInput" type="datetime-local" required aria-describedby="slipFeedback" />
             </label>
-            <button id="slipUseNowBtn" class="secondary-btn" type="button">Use Current Time</button>
+            <button id="slipUseNowBtn" class="secondary-btn" type="button">Use current time</button>
             <label>How many cigarettes or smoking sessions?
               <input id="slipCountInput" type="number" min="1" max="200" step="1" value="1" required aria-describedby="slipFeedback" />
             </label>
             <p id="slipFeedback" class="feedback" role="alert" aria-live="assertive"></p>
             <div class="sheet-actions">
-              <button id="saveSlipLog" class="primary-btn" type="button">Review Entry</button>
+              <button id="saveSlipLog" class="primary-btn" type="button">Continue</button>
             </div>
           </div>
           <div id="slipReview" class="slip-review" hidden>
-            <h3>Check this entry</h3>
+            <h3>Does this look right?</h3>
             <p class="subtle">This will update the selected day, nicotine estimate and current smoke-free streak. Your original quit date stays unchanged.</p>
             <dl>
               <div><dt>When</dt><dd id="slipReviewWhen"></dd></div>
@@ -425,17 +425,17 @@
             </dl>
             <div class="sheet-actions split-actions">
               <button id="editSlipLog" class="secondary-btn" type="button">Edit</button>
-              <button id="confirmSlipLog" class="danger-btn" type="button">Log This Entry</button>
+              <button id="confirmSlipLog" class="danger-btn" type="button">Add to my day</button>
             </div>
           </div>
           <div id="slipRecovery" class="slip-recovery" hidden>
             <h3>Your quit is still yours.</h3>
-            <p class="subtle">The entry is saved and your original quit date is protected. Focus on the next ten minutes.</p>
+            <p class="subtle">Your day is up to date. Your original quit date stays the same. Focus on the next ten minutes.</p>
             <div class="sheet-actions">
-              <button id="undoSlipRecovery" class="secondary-btn" type="button" hidden>Undo this entry</button>
+              <button id="undoSlipRecovery" class="secondary-btn" type="button" hidden>Undo</button>
               <button id="startSlipRescue" class="primary-btn" type="button">Start a 90-Second Reset</button>
             </div>
-            <p class="subtle">You can also correct saved entries in Smoking history on the Crave tab.</p>
+            <p class="subtle">You can change the time or amount in Smoking history on the Crave tab.</p>
           </div>
         </div>
       </section>
@@ -444,11 +444,11 @@
 	      <div class="sheet-backdrop" id="closeNRTBackdrop"></div>
 	      <div class="sheet-card">
 	        <div class="section-head sheet-header">
-	          <h2 id="nrtSheetTitle">Custom Patch Profiles</h2>
+	          <h2 id="nrtSheetTitle">My patches</h2>
 	          <button id="closeNRT" class="chip-btn">Close</button>
 	        </div>
-	        <p class="subtle">Save the details from your patch packaging, then apply or log it by name. Editing a profile changes future entries only.</p>
-	        <label>Profile name
+	        <p class="subtle">Add the details from your patch box once, then choose it whenever you put one on. Changes here only affect patches you use next.</p>
+	        <label>Patch name
 	          <input id="customPatchNameInput" type="text" maxlength="60" placeholder="Example: Week 2 Patch" required aria-describedby="customPatchFeedback" />
 	        </label>
 	        <div class="nrt-plan-grid">
@@ -468,7 +468,7 @@
 	        <p id="customPatchFeedback" class="feedback" role="alert"></p>
 	        <div class="sheet-actions">
 	          <button id="cancelCustomPatchEdit" class="secondary-btn" type="button" hidden>Cancel edit</button>
-	          <button id="saveCustomPatch" class="primary-btn">Save Patch Profile</button>
+	          <button id="saveCustomPatch" class="primary-btn">Save patch</button>
 	        </div>
 	        <div id="customPatchList" class="timeline"></div>
 	      </div>
@@ -478,15 +478,15 @@
 	      <div class="sheet-backdrop" id="closeNRTLogBackdrop"></div>
 	      <div class="sheet-card">
 	        <div class="section-head sheet-header">
-	          <h2 id="nrtLogSheetTitle">Log NRT</h2>
+	          <h2 id="nrtLogSheetTitle">Use nicotine replacement</h2>
 	          <button id="closeNRTLog" class="chip-btn">Cancel</button>
 	        </div>
-	        <p class="subtle">Log nicotine replacement now or at an earlier time. Log one patch at a time.</p>
+	        <p class="subtle">What did you use, and when? You can add an earlier time. Add each patch separately.</p>
 	        <div class="nrt-prod nrt-entry-fields">
-	          <label><span id="nrtLogDateTimeLabel">Log date/time</span>
+	          <label><span id="nrtLogDateTimeLabel">When did you use it?</span>
 	            <input id="nrtHistoryDateTimeInput" type="datetime-local" required aria-describedby="nrtLogFeedback" />
 	          </label>
-	          <button id="nrtHistoryUseNowBtn" class="secondary-btn">Use Current Time</button>
+	          <button id="nrtHistoryUseNowBtn" class="secondary-btn">Use current time</button>
 	          <label>Product
 	            <select id="nrtHistoryTypeSelect"></select>
 	          </label>
@@ -494,16 +494,16 @@
 	            <input id="nrtHistoryQuantityInput" type="number" min="1" max="50" step="1" required aria-describedby="nrtLogFeedback" />
 	          </label>
 	          <div id="nrtPatchEndWrap" class="patch-end-fields" hidden>
-	            <label>Patch removal time (optional)
+	            <label>Taken off at (optional)
 	              <input id="nrtPatchEndDateTimeInput" type="datetime-local" />
 	            </label>
-	            <button id="nrtPatchEndUseNowBtn" class="secondary-btn" type="button">Use Current Time as Removal</button>
+	            <button id="nrtPatchEndUseNowBtn" class="secondary-btn" type="button">Take off now</button>
 	            <p class="subtle">Leave blank if the patch is still on. You can remove it later from the active patch card or History.</p>
 	          </div>
 	        </div>
 	        <p id="nrtLogFeedback" class="feedback" role="alert"></p>
 	        <div class="sheet-actions nrt-entry-actions">
-	          <button id="nrtHistoryLogBtn" class="primary-btn">Log entry</button>
+	          <button id="nrtHistoryLogBtn" class="primary-btn">Add to my day</button>
 	        </div>
 	      </div>
 	    </section>
@@ -512,13 +512,13 @@
 	      <div class="sheet-backdrop" id="closeNRTHistoryBackdrop"></div>
 	      <div class="sheet-card history-sheet-card">
 	        <div class="section-head sheet-header">
-	          <h2 id="nrtHistorySheetTitle">NRT History</h2>
+	          <h2 id="nrtHistorySheetTitle">Nicotine replacement history</h2>
 	          <button id="closeNRTHistory" class="chip-btn">Close</button>
 	        </div>
-	        <p class="subtle">Review your entries, correct patch times or record when you took a patch off.</p>
-	        <button id="undoLastNRTLog" class="secondary-btn">Undo last log</button>
+	        <p class="subtle">See what you used, change patch times or remove a patch.</p>
+	        <button id="undoLastNRTLog" class="secondary-btn">Delete latest from history</button>
 	        <div id="nrtLogList" class="timeline"></div>
-	        <button id="loadMoreNRTHistory" class="secondary-btn" type="button" hidden>Show older entries</button>
+	        <button id="loadMoreNRTHistory" class="secondary-btn" type="button" hidden>Show older days</button>
 	      </div>
 	    </section>
 
@@ -529,18 +529,18 @@
           <h2 id="patchTimeTitle">Edit patch times</h2>
           <button id="closePatchTime" class="chip-btn" type="button">Cancel</button>
         </div>
-        <p class="subtle">Use the actual times you wore this patch. Its recorded strength stays the same.</p>
-        <label>Patch applied
+        <p class="subtle">Choose when you put this patch on and took it off. Its strength stays the same.</p>
+        <label>Put on at
           <input id="patchStartEditInput" type="datetime-local" required aria-describedby="patchTimeFeedback" />
         </label>
-        <label>Patch removed (optional)
+        <label>Taken off at (optional)
           <input id="patchEndEditInput" type="datetime-local" aria-describedby="patchRemovalHelp patchTimeFeedback" />
         </label>
-        <button id="patchEndNow" class="secondary-btn" type="button">Set removal to now</button>
-        <p id="patchRemovalHelp" class="subtle">Leave removal blank if you are still wearing it.</p>
+        <button id="patchEndNow" class="secondary-btn" type="button">Take off now</button>
+        <p id="patchRemovalHelp" class="subtle">Leave the taken-off time blank if you are still wearing it.</p>
         <p id="patchWearPreview" class="wear-preview" role="status" aria-live="polite"></p>
         <p id="patchTimeFeedback" class="feedback" role="alert"></p>
-        <div class="sheet-actions"><button id="savePatchTimes" class="primary-btn" type="button">Save patch times</button></div>
+        <div class="sheet-actions"><button id="savePatchTimes" class="primary-btn" type="button">Update patch times</button></div>
       </div>
     </section>
 
@@ -587,6 +587,6 @@
     </nav>
   </main>
 
-  <script src="app.js?v=20261210-iphone-ux-v10"></script>
+  <script src="app.js?v=20261210-iphone-ux-v11"></script>
 </body>
 </html>

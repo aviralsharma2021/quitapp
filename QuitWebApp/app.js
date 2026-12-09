@@ -55,7 +55,7 @@ const DEFAULT_STATE = {
 
 const QUEST_BANK = [
   { id: "breath", title: "Mindful Moment", subtitle: "2-minute breathing reset", xp: 25 },
-  { id: "logger", title: "Craving Logger", subtitle: "Log one trigger + one win", xp: 40 },
+  { id: "logger", title: "Know your cravings", subtitle: "Name a trigger and celebrate a win", xp: 40 },
   { id: "money", title: "Money Counter", subtitle: "Check savings and reward goal", xp: 20 },
   { id: "health", title: "Health Check", subtitle: "Read your next health card", xp: 30 },
   { id: "future", title: "Letter Writer", subtitle: "Write 3 lines to future self", xp: 45 },
@@ -298,7 +298,7 @@ const TRIGGER_COACH_MAP = {
     steps: [
       "Avoid the usual smoking zone for this break.",
       "Walk, stretch, or message someone instead of standing still.",
-      "Come back with one win logged so the break feels productive."
+      "Come back with one small win to carry into the rest of your day."
     ]
   },
   Social: {
@@ -1490,7 +1490,7 @@ function getNicotineMilestones() {
       reductionPct: pct,
       targetNicotineMg: targetMg,
       title: `Estimated ${pct}% Nicotine Reduction`,
-      desc: `Based on logged NRT, taper the daily estimate to ${targetMg} mg or lower.`,
+      desc: `Based on the nicotine replacement you added, taper the daily estimate to ${targetMg} mg or lower.`,
       xp: 90 + idx * 35
     };
   });
@@ -1697,7 +1697,7 @@ function getWeeklySmokeWindow(reviewAnchorDay) {
 }
 
 function applyWeeklySmokingReview(window) {
-  return `Weekly review (${window.windowStart} to ${window.windowEnd}): ${window.smokedCount} smoking sessions recorded across ${window.smokedDays} days. Keep using the support that helps you.`;
+  return `Weekly review (${window.windowStart} to ${window.windowEnd}): ${window.smokedCount} smoking sessions across ${window.smokedDays} days. Keep using the support that helps you.`;
 }
 
 function runWeeklySmokingReviewIfDue() {
@@ -1734,8 +1734,8 @@ function openSlipSheet() {
   editingSmokeEventId = "";
   if (el.closeSlip) el.closeSlip.textContent = "Cancel";
   const title = document.getElementById("slipSheetTitle");
-  if (title) title.textContent = "Log Smoking";
-  if (el.confirmSlipLog) el.confirmSlipLog.textContent = "Log This Entry";
+  if (title) title.textContent = "I smoked";
+  if (el.confirmSlipLog) el.confirmSlipLog.textContent = "Add to my day";
   setSlipDateTimeToNow();
   if (el.slipCountInput) el.slipCountInput.value = "1";
   pendingSlipEntry = null;
@@ -1856,7 +1856,7 @@ function confirmSlipLogEntry() {
   if (el.confirmSlipLog) el.confirmSlipLog.disabled = false;
   slipCommitInProgress = false;
 
-  const summary = `Smoking entry saved. ${consequence} Focus on the next 10 minutes, not the whole journey.`;
+  const summary = `Your day is up to date. ${consequence} Focus on the next 10 minutes, not the whole journey.`;
   showFeedback(summary, saved ? { actionLabel: "Undo", action: undoLastSlip, duration: 15000 } : { persistent: true });
   if (weeklySummaries.length) {
     // Weekly adjustments are preserved in state, but the immediate recovery moment stays focused and compassionate.
@@ -1877,7 +1877,7 @@ function clearSlipUndo() {
 function undoLastSlip() {
   if (!lastSlipUndoSnapshot || Date.now() > lastSlipUndoSnapshot.expiresAt) {
     clearSlipUndo();
-    showFeedback("Use Smoking history to edit or remove the entry at any time.");
+    showFeedback("You can change the time or amount, or delete this from Smoking history at any time.");
     return false;
   }
   const snapshot = lastSlipUndoSnapshot;
@@ -1885,7 +1885,7 @@ function undoLastSlip() {
   clearSlipUndo();
   closeSlipSheet();
   renderAll();
-  showFeedback(saved ? "Smoking entry undone. Your previous streak and progress are restored." : "The entry was restored on screen, but Safari could not save the change.", { persistent: !saved });
+  showFeedback(saved ? "Undone. Your previous streak and progress are restored." : "Your previous progress is back on screen, but Safari could not save the change.", { persistent: !saved });
   return saved;
 }
 
@@ -1929,7 +1929,7 @@ function editSmokeEvent(id, timestampISO, count) {
   event.timestamp = date.toISOString();
   event.count = count;
   updateSmokeEventTotals(previous, event);
-  showFeedback("Smoking entry corrected. Daily totals and your current streak are updated.");
+  showFeedback("Changes saved. Your daily totals and smoke-free streak are up to date.");
   return event;
 }
 
@@ -1938,7 +1938,7 @@ function deleteSmokeEvent(id, options = {}) {
   if (!event) return false;
   state.smokeEvents = state.smokeEvents.filter((item) => item.id !== id);
   updateSmokeEventTotals(event, null, options.previousLastSmokeAt);
-  if (!options.silent) showFeedback("Smoking entry removed. Daily totals and your current streak are updated.");
+  if (!options.silent) showFeedback("Deleted from smoking history. Your daily totals and smoke-free streak are up to date.");
   return true;
 }
 
@@ -1949,7 +1949,7 @@ function renderSmokingHistory() {
   const signature = JSON.stringify(events);
   if (signature === lastSmokingHistorySignature) return;
   lastSmokingHistorySignature = signature;
-  list.innerHTML = events.length ? events.map((event) => `<article class="smoking-history-entry"><p>${escapeHTML(new Date(event.timestamp).toLocaleString())} • ${event.count} cigarettes or sessions</p><div class="history-entry-actions"><button class="secondary-btn" data-edit-smoke-id="${escapeHTML(event.id)}">Edit</button><button class="secondary-btn" data-delete-smoke-id="${escapeHTML(event.id)}">Remove entry</button></div></article>`).join("") : '<p class="subtle">No smoking entries. Entries you log can be corrected here at any time.</p>';
+  list.innerHTML = events.length ? events.map((event) => `<article class="smoking-history-entry"><p>${escapeHTML(new Date(event.timestamp).toLocaleString())} • ${event.count} cigarettes or sessions</p><div class="history-entry-actions"><button class="secondary-btn" data-edit-smoke-id="${escapeHTML(event.id)}">Edit</button><button class="secondary-btn" data-delete-smoke-id="${escapeHTML(event.id)}">Delete from history</button></div></article>`).join("") : '<p class="subtle">Nothing in your smoking history. If you have a slip, you can change its time or amount here later.</p>';
 }
 
 function wireRecoveryActions() {
@@ -1964,11 +1964,11 @@ function wireRecoveryActions() {
       openSlipSheet();
       editingSmokeEventId = editId;
       const title = document.getElementById("slipSheetTitle");
-      if (title) title.textContent = "Edit Smoking Entry";
-      if (el.confirmSlipLog) el.confirmSlipLog.textContent = "Save Correction";
+      if (title) title.textContent = "Change smoking details";
+      if (el.confirmSlipLog) el.confirmSlipLog.textContent = "Save changes";
       el.slipDateTimeInput.value = toDatetimeLocal(item.timestamp);
       el.slipCountInput.value = String(item.count);
-    } else if (deleteId && window.confirm("Remove this smoking entry? Its count and nicotine estimate will be removed from that day.")) deleteSmokeEvent(deleteId);
+    } else if (deleteId && window.confirm("Delete this from smoking history? Its count and nicotine estimate will be removed from that day.")) deleteSmokeEvent(deleteId);
   });
   document.getElementById("loadMoreNRTHistory")?.addEventListener("click", showMoreNRTHistory);
   document.getElementById("cancelCustomPatchEdit")?.addEventListener("click", cancelCustomPatchEdit);
@@ -1998,7 +1998,7 @@ function startEditCustomPatchProfile(id) {
 function cancelCustomPatchEdit() {
   editingCustomPatchId = "";
   const button = document.getElementById("saveCustomPatch");
-  if (button) button.textContent = "Save patch profile";
+  if (button) button.textContent = "Save patch";
   const cancel = document.getElementById("cancelCustomPatchEdit");
   if (cancel) cancel.hidden = true;
 }
@@ -2541,7 +2541,7 @@ function saveWelcomeProfileForm() {
   state.cigaretteStrength = normalizeCigaretteStrength(el.welcomeCigaretteStrengthInput?.value || "medium");
 
   finalizeProfileSetup(onboardingMode, quitDate);
-  showFeedback(onboardingMode === "planning_to_quit" ? "Planning mode ready." : "Quit profile saved.");
+  showFeedback(onboardingMode === "planning_to_quit" ? "Planning mode ready." : "Your quit is ready.");
 }
 
 function saveProfileForm() {
@@ -2596,7 +2596,7 @@ function saveProfileForm() {
   queueMissedMilestones();
   if (saved) {
     closeProfileSheet();
-    showFeedback("Profile saved. Your quit and streak dates are up to date.");
+    showFeedback("Changes saved. Your quit date and smoke-free streak are up to date.");
   } else {
     showLocalFeedback(el.profileFeedback, "Safari could not save these changes. Export a backup and try again.");
   }
@@ -2681,7 +2681,7 @@ function clearProgressForFreshRun() {
 
 function resetProgressFlow() {
   const confirmReset = window.confirm(
-    "Reset current progress? This clears XP, levels, milestones, streaks, cravings, slips, and NRT logs. Profile settings and NRT product configs stay."
+    "Reset your progress? This clears XP, levels, milestones, streaks, cravings, slips and nicotine replacement history. Your quit settings and saved patches stay."
   );
   if (!confirmReset) return;
 
@@ -2847,12 +2847,12 @@ function syncNRTHistoryQuantityInput() {
   if (!el.nrtHistoryQuantityInput) return;
   const selectedType = String(el.nrtHistoryTypeSelect?.value || "");
   const isPatchType = selectedType.startsWith("custom:") || isPatchProduct(selectedType);
-  if (el.nrtLogDateTimeLabel) el.nrtLogDateTimeLabel.textContent = isPatchType ? "Patch start time" : "Log date/time";
+  if (el.nrtLogDateTimeLabel) el.nrtLogDateTimeLabel.textContent = isPatchType ? "Put on at" : "When did you use it?";
   if (el.nrtPatchEndWrap) el.nrtPatchEndWrap.hidden = !isPatchType;
   if (isPatchType) {
     el.nrtHistoryQuantityInput.value = "1";
     el.nrtHistoryQuantityInput.disabled = true;
-    el.nrtHistoryQuantityInput.title = "Patch entries are one patch per log.";
+    el.nrtHistoryQuantityInput.title = "Add each patch separately.";
     return;
   }
   el.nrtHistoryQuantityInput.disabled = false;
@@ -2936,7 +2936,7 @@ function saveCustomPatchProfile() {
   if (boxCost === null) return null;
 
   if (!rawName || rawName.length > 60) {
-    showLocalFeedback(feedback, "Enter a profile name of 1 to 60 characters.");
+    showLocalFeedback(feedback, "Give your patch a name of 1 to 60 characters.");
     el.customPatchNameInput?.focus();
     return null;
   }
@@ -2963,7 +2963,7 @@ function saveCustomPatchProfile() {
     populateNRTHistoryTypeOptions();
     renderQuickApplyCustomPatchList();
     renderCustomPatchList();
-    showFeedback("Patch profile updated. Previous logs keep their original dose and wear time.");
+    showFeedback("Patch details updated. Patches already in your history keep their original strength and wear time.");
     return profile;
   }
   const normalizedName = profile.label.trim().toLowerCase();
@@ -2992,14 +2992,14 @@ function saveCustomPatchProfile() {
   populateNRTHistoryTypeOptions();
   renderQuickApplyCustomPatchList();
   renderCustomPatchList();
-  showFeedback(`Saved custom patch: ${getCustomPatchLabel(profile)}.`);
+  showFeedback(`Patch saved: ${getCustomPatchLabel(profile)}.`);
   return profile;
 }
 
 function applyCustomPatchProfile(profileId) {
   const profile = getCustomPatchProfileById(profileId || state.selectedCustomPatchId);
   if (!profile) {
-    showFeedback("Create a custom patch profile first.");
+    showFeedback("Add your patch in My patches first.");
     return null;
   }
 
@@ -3023,7 +3023,7 @@ function applyCustomPatchProfile(profileId) {
     patchHours: profile.hours,
     patchLabel: getCustomPatchLabel(profile)
   });
-  showFeedback(`${getCustomPatchLabel(profile)} started. Remove it in the active patch card when you take it off.`);
+  showFeedback(`${getCustomPatchLabel(profile)} is on. Choose Remove patch when you take it off.`);
   return log;
 }
 
@@ -3085,7 +3085,7 @@ function deleteNRTLog(logId) {
   closeOpenNRTLogSwipe();
   saveState();
   renderAll();
-  showFeedback("NRT log deleted.");
+  showFeedback("Deleted from nicotine replacement history.");
   return true;
 }
 
@@ -3110,7 +3110,7 @@ function saveNRTUsageLog() {
   const timestampISO = getSelectedNRTLogTimestampISO();
   if (!timestampISO) return null;
   if (new Date(timestampISO).getTime() > Date.now()) {
-    showLocalFeedback(document.getElementById("nrtLogFeedback"), "NRT start time cannot be in the future.");
+    showLocalFeedback(document.getElementById("nrtLogFeedback"), "Choose a time that has already passed, or use the current time.");
     el.nrtHistoryDateTimeInput?.setAttribute("aria-invalid", "true");
     el.nrtHistoryDateTimeInput?.focus();
     return null;
@@ -3123,7 +3123,7 @@ function saveNRTUsageLog() {
     const profileId = selectedType.slice("custom:".length);
     const profile = getCustomPatchProfileById(profileId);
     if (!profile) {
-      showFeedback("Selected patch profile no longer exists.");
+      showFeedback("This saved patch is no longer available. Choose another patch.");
       populateNRTHistoryTypeOptions();
       return null;
     }
@@ -3140,14 +3140,14 @@ function saveNRTUsageLog() {
     });
     resetNRTLogDraft();
     closeNRTLogSheet();
-    showFeedback(`${getCustomPatchLabel(profile)} logged at ${new Date(log.timestamp).toLocaleString()}.`);
+    showFeedback(`${getCustomPatchLabel(profile)} added to your day at ${new Date(log.timestamp).toLocaleString()}.`);
     return log;
   }
 
   const product = NRT_PRODUCTS.includes(selectedType) ? selectedType : "gum";
   const quantity = isPatchProduct(product) ? 1 : quantityInput;
   if (!isPatchProduct(product) && quantity > 10) {
-    const proceed = window.confirm(`Log ${quantity} ${getNRTProductLabel(product)} units at ${new Date(timestampISO).toLocaleString()}?`);
+    const proceed = window.confirm(`Add ${quantity} ${getNRTProductLabel(product)} units to your day at ${new Date(timestampISO).toLocaleString()}?`);
     if (!proceed) return null;
   }
 
@@ -3161,20 +3161,20 @@ function saveNRTUsageLog() {
   const patchEndText = isPatchProduct(product) && log.removedAt
     ? `, removed ${new Date(log.removedAt).toLocaleString()}`
     : "";
-  showFeedback(`${getNRTProductLabel(product)} logged (${quantity} unit${quantity === 1 ? "" : "s"}) at ${new Date(log.timestamp).toLocaleString()}${patchEndText}.`);
+  showFeedback(`${getNRTProductLabel(product)} added to your day (${quantity} unit${quantity === 1 ? "" : "s"}) at ${new Date(log.timestamp).toLocaleString()}${patchEndText}.`);
   return log;
 }
 
 function undoLastNRTLog() {
   if (!Array.isArray(state.nrtLogs) || !state.nrtLogs.length) {
-    showFeedback("No NRT log to undo.");
+    showFeedback("There is no nicotine replacement history to delete.");
     return;
   }
   const removed = state.nrtLogs.pop();
   updateDailyNicotineHistory();
   saveState();
   renderAll();
-  showFeedback(`Removed last log: ${getNRTProductLabel(removed.product)} x${removed.quantity}.`);
+  showFeedback(`Deleted latest from history: ${getNRTProductLabel(removed.product)} x${removed.quantity}.`);
 }
 
 function isPatchLog(log) {
@@ -3198,7 +3198,7 @@ function getPatchWearStatusText(log, nowMs = getNow()) {
     return `Removed ${new Date(log.removedAt).toLocaleString()} • ${wornHours.toFixed(1)}h worn`;
   }
   if (isPatchActive(log, nowMs)) return `Active • ${wornHours.toFixed(1)}h worn`;
-  return `Nominal ${getPatchNominalHours(log)}h course complete`;
+  return `${getPatchNominalHours(log)}h label wear time reached`;
 }
 
 function validatePatchTimes(startValue, endValue) {
@@ -3225,7 +3225,7 @@ function editPatchLogTimes(logId, startValue, endValue = "") {
   lastNRTLogListSignature = "";
   saveState();
   renderAll();
-  showFeedback("Patch times saved. Daily nicotine estimates now reflect the recorded wear time.");
+  showFeedback("Patch times updated. Your daily nicotine estimates now reflect how long you wore it.");
   return true;
 }
 
@@ -3242,7 +3242,7 @@ function openPatchTimeSheet(logId) {
   if (patchTimeReturnToHistory) closeNRTHistorySheet();
   editingPatchLogId = String(log.id);
   patchRemovalNowISO = "";
-  document.getElementById("patchTimeTitle").textContent = log.removedAt ? "Edit patch times" : "Record patch removal";
+  document.getElementById("patchTimeTitle").textContent = log.removedAt ? "Edit patch times" : "Remove patch";
   document.getElementById("patchStartEditInput").value = toDatetimeLocal(log.timestamp);
   document.getElementById("patchEndEditInput").value = log.removedAt ? toDatetimeLocal(log.removedAt) : "";
   ["patchStartEditInput", "patchEndEditInput"].forEach((id) => document.getElementById(id)?.removeAttribute?.("aria-invalid"));
@@ -3300,7 +3300,7 @@ function renderPatchWearPreview() {
   const endMs = times.endMs ?? Date.now();
   const hours = Math.max(0, (endMs - times.startMs) / 3600000);
   const labelMg = Number(log.nicotineMg || 0) * Math.min(1, hours / getPatchNominalHours(log));
-  preview.textContent = `${hours.toFixed(1)} hours worn${times.endMs === null ? " so far" : ""} · ${labelMg.toFixed(1)} mg label delivery. Uses the original ${Number(log.nicotineMg).toFixed(1)} mg / ${getPatchNominalHours(log)}h patch.${patchDraftOverlaps(log, times) ? " This overlaps another patch entry; check both times before saving." : ""}`;
+  preview.textContent = `${hours.toFixed(1)} hours worn${times.endMs === null ? " so far" : ""} · ${labelMg.toFixed(1)} mg label delivery. Uses the original ${Number(log.nicotineMg).toFixed(1)} mg / ${getPatchNominalHours(log)}h patch.${patchDraftOverlaps(log, times) ? " This overlaps another patch; check both times before saving." : ""}`;
 }
 
 function savePatchTimeEdit() {
@@ -3316,7 +3316,7 @@ function savePatchTimeEdit() {
     input?.focus();
     return false;
   }
-  if (patchDraftOverlaps(log, times) && !window.confirm("These times overlap another patch entry. Save this wear period anyway?")) return false;
+  if (patchDraftOverlaps(log, times) && !window.confirm("These times overlap another patch. Keep both patches at these times?")) return false;
   if (!editPatchLogTimes(editingPatchLogId, draft.start, draft.end)) return false;
   closePatchTimeSheet();
   return true;
@@ -3329,8 +3329,8 @@ function renderActivePatchList() {
     .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
   const homeStatus = document.getElementById("homePatchStatus");
   if (homeStatus) homeStatus.textContent = active.length
-    ? `${active.length === 1 ? "Patch on" : `${active.length} patches on`} · ${getPatchWearStatusText(active[0]).replace("Active • ", "")}. Record when you take it off.`
-    : "Log a patch, gum or other nicotine replacement, now or for an earlier time.";
+    ? `${active.length === 1 ? "Patch on" : `${active.length} patches on`} · ${getPatchWearStatusText(active[0]).replace("Active • ", "")}. Choose Remove patch when you take it off.`
+    : "Using a patch, gum or other nicotine replacement? Add it now or choose an earlier time.";
   if (!active.length) {
     el.activePatchList.innerHTML = "";
     return;
@@ -3346,7 +3346,7 @@ function renderActivePatchList() {
           <p class="mile-title">${escapeHTML(label)}</p>
           <p class="patch-strip-meta">${getPatchWearStatusText(log)} • ${todayMg.toFixed(1)} mg estimated today</p>
         </div>
-        <button class="secondary-btn" type="button" data-edit-patch-times="${escapeHTML(log.id)}">Record removal</button>
+        <button class="secondary-btn" type="button" data-edit-patch-times="${escapeHTML(log.id)}">Remove patch</button>
       </article>
     `;
   }).join("");
@@ -3439,7 +3439,7 @@ function logQuickPatch(product) {
     patchHours: safeProduct === "patch16" ? 16 : 24
   });
   const label = getNRTProductLabel(safeProduct);
-  showFeedback(`${label} started at ${new Date(log.timestamp).toLocaleString()}. Remove it in the active patch card when you take it off.`);
+  showFeedback(`${label} is on from ${new Date(log.timestamp).toLocaleString()}. Choose Remove patch when you take it off.`);
   return log;
 }
 
@@ -3453,9 +3453,9 @@ function renderQuickPatchActions() {
   el.quickLogPatch24.dataset.patchShortcut = JSON.stringify(latest);
   el.quickLogPatch16.dataset.patchShortcut = JSON.stringify(previous);
 
-  el.quickLogPatch24.innerHTML = `${escapeHTML(latest.badge)}<br>${escapeHTML(latest.label)} (+${latest.mg.toFixed(1)} mg${latestHours})`;
-  el.quickLogPatch16.innerHTML = `${escapeHTML(previous.badge)}<br>${escapeHTML(previous.label)} (+${previous.mg.toFixed(1)} mg${previousHours})`;
-  el.quickPatchInfo.textContent = "These buttons mirror your latest patch routine so re-applying the current plan stays fast.";
+  el.quickLogPatch24.innerHTML = `Put on patch<br>${escapeHTML(latest.label)} (${latest.mg.toFixed(1)} mg${latestHours})`;
+  el.quickLogPatch16.innerHTML = `Put on patch<br>${escapeHTML(previous.label)} (${previous.mg.toFixed(1)} mg${previousHours})`;
+  el.quickPatchInfo.textContent = "Your usual patches, ready when you need them.";
 }
 
 function renderQuickApplyCustomPatchList() {
@@ -3470,7 +3470,7 @@ function renderQuickApplyCustomPatchList() {
   });
 
   if (!profiles.length) {
-    el.quickApplyCustomPatchList.innerHTML = `<p class="subtle">No saved patch profiles yet. Create one in Patch Profiles.</p>`;
+    el.quickApplyCustomPatchList.innerHTML = `<p class="subtle">Add your patch in My patches to find it here next time.</p>`;
     return;
   }
 
@@ -3485,7 +3485,7 @@ function renderQuickApplyCustomPatchList() {
         <span class="pill">${selected ? "Default" : "Saved"}</span>
       </div>
       <p class="patch-strip-meta">${profile.hours}h • ${Number(profile.mgPerUnit).toFixed(1)} mg • ${profile.unitsPerBox} per box</p>
-      <button class="primary-btn" data-apply-custom-patch-id="${escapeHTML(profile.id)}">Apply</button>
+      <button class="primary-btn" data-apply-custom-patch-id="${escapeHTML(profile.id)}">Put on patch</button>
     `;
     el.quickApplyCustomPatchList.appendChild(item);
   });
@@ -3499,7 +3499,7 @@ function renderCustomPatchList() {
   el.customPatchList.dataset.renderSignature = signature;
 
   if (!profiles.length) {
-    el.customPatchList.innerHTML = `<p class="subtle">No custom patch profiles yet. Add one above, then tap Apply daily.</p>`;
+    el.customPatchList.innerHTML = `<p class="subtle">Add the details from your patch box above. Then choose Put on patch when you use one.</p>`;
     return;
   }
 
@@ -3515,13 +3515,13 @@ function renderCustomPatchList() {
       </div>
       <p class="mile-meta">${profile.hours}h • ${Number(profile.mgPerUnit).toFixed(1)} mg • ${profile.unitsPerBox} per box</p>
       <div class="patch-profile-actions">
-        <button class="primary-btn" data-apply-custom-patch-id="${escapeHTML(profile.id)}">Apply now</button>
-        <button class="secondary-btn" data-log-custom-patch-id="${escapeHTML(profile.id)}">Log earlier</button>
+        <button class="primary-btn" data-apply-custom-patch-id="${escapeHTML(profile.id)}">Put on patch</button>
+        <button class="secondary-btn" data-log-custom-patch-id="${escapeHTML(profile.id)}">Used earlier</button>
       </div>
       <div class="rescue-actions" style="margin-top:8px;">
         <button class="secondary-btn" data-patch-edit="${escapeHTML(profile.id)}">Edit</button>
-        <button class="secondary-btn" data-select-custom-patch-id="${escapeHTML(profile.id)}">Set Default</button>
-        <button class="danger-btn" data-remove-custom-patch-id="${escapeHTML(profile.id)}">Remove</button>
+        <button class="secondary-btn" data-select-custom-patch-id="${escapeHTML(profile.id)}">Make usual patch</button>
+        <button class="danger-btn" data-remove-custom-patch-id="${escapeHTML(profile.id)}">Delete saved patch</button>
       </div>
     `;
     el.customPatchList.appendChild(item);
@@ -3536,7 +3536,7 @@ function renderNRTLogList() {
   if (!sorted.length) {
     if (moreButton) moreButton.hidden = true;
     lastNRTLogListSignature = "";
-    el.nrtLogList.innerHTML = `<p class="subtle">No NRT logs yet. Log current or historical entries to build your day-by-day nicotine view.</p>`;
+    el.nrtLogList.innerHTML = `<p class="subtle">Nothing here yet. Add the nicotine replacement you use to see it here, including anything you used earlier.</p>`;
     return;
   }
 
@@ -3565,7 +3565,7 @@ function renderNRTLogList() {
 
   if (moreButton) {
     moreButton.hidden = groups.length <= nrtHistoryVisibleDays;
-    moreButton.textContent = `Show older entries (${Math.max(0, groups.length - nrtHistoryVisibleDays)} more days)`;
+    moreButton.textContent = `Show older days (${Math.max(0, groups.length - nrtHistoryVisibleDays)} more days)`;
   }
 
   groups.slice(0, nrtHistoryVisibleDays).forEach((group, idx) => {
@@ -3592,7 +3592,7 @@ function renderNRTLogList() {
       <summary>
         <div class="log-day-summary-main">
           <p class="mile-title">${escapeHTML(dayTitle)}</p>
-          <p class="mile-meta">${group.logs.length} entr${group.logs.length === 1 ? "y" : "ies"} • ${escapeHTML(productSummary)}${moreCount ? ` • +${moreCount} more` : ""}</p>
+          <p class="mile-meta">${group.logs.length} use${group.logs.length === 1 ? "" : "s"} • ${escapeHTML(productSummary)}${moreCount ? ` • +${moreCount} more` : ""}</p>
         </div>
         <div class="log-day-summary-extra">
           <span class="pill">${group.nicotine.toFixed(1)} mg</span>
@@ -3606,15 +3606,15 @@ function renderNRTLogList() {
           const when = new Date(log.timestamp);
           const patch = isPatchLog(log);
           const timeText = patch
-            ? `Started ${when.toLocaleString()} • ${getPatchWearStatusText(log)}`
+            ? `Put on ${when.toLocaleString()} • ${getPatchWearStatusText(log)}`
             : when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
           const nicotineForDay = getRawNicotineForLogOnDay(log, group.dayKey);
           const removeButton = patch
-            ? `<button class="secondary-btn log-entry-remove" type="button" data-edit-patch-times="${escapeHTML(log.id)}">${log.removedAt ? "Edit times" : "Record removal"}</button>`
+            ? `<button class="secondary-btn log-entry-remove" type="button" data-edit-patch-times="${escapeHTML(log.id)}">${log.removedAt ? "Edit times" : "Remove patch"}</button>`
             : "";
           return `
             <div class="log-entry-swipe" data-log-id="${escapeHTML(log.id)}">
-              <button class="log-entry-delete" data-delete-nrt-log-id="${escapeHTML(log.id)}">Delete</button>
+              <button class="log-entry-delete" data-delete-nrt-log-id="${escapeHTML(log.id)}">Delete from history</button>
               <div class="log-entry-surface">
                 <div class="log-entry-main">
                   <p class="mile-title">${escapeHTML(productLabel)} x${escapeHTML(log.quantity)}</p>
@@ -3818,7 +3818,7 @@ function renderNicotineTrendChart() {
       const dateLabel = day ? day.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" }) : point.dayKey;
       const hasValue = point.source === "actual" || point.source === "planned";
       const value = hasValue ? Number(point.mg).toFixed(1) : "Unknown";
-      const source = point.source === "actual" ? "Logged estimate" : point.source === "planned" ? "Planned" : "No entry";
+      const source = point.source === "actual" ? "Based on your use" : point.source === "planned" ? "Planned" : "Unknown";
       return `<tr><th scope="row">${escapeHTML(dateLabel)}</th><td>${escapeHTML(value)}</td><td>${escapeHTML(source)}</td></tr>`;
     }).join("");
   }
@@ -3829,7 +3829,7 @@ function renderNicotineTrendChart() {
   const emptyState = document.getElementById("nicotineEmptyState");
   if (emptyState) emptyState.hidden = hasData;
   if (!hasData) {
-    if (el.nicotineTrendSummary) el.nicotineTrendSummary.textContent = "Log your first entry to see your daily nicotine trend.";
+    if (el.nicotineTrendSummary) el.nicotineTrendSummary.textContent = "Add what you used to see your daily nicotine trend.";
     lastNicotineTrendSignature = "";
     return;
   }
@@ -3957,7 +3957,7 @@ function renderNicotineTrendChart() {
   const nonZero = series.filter((s) => s.mg > 0);
   if (el.nicotineTrendSummary) {
     if (!nonZero.length) {
-      el.nicotineTrendSummary.textContent = "No nicotine data yet. Start logging NRT or set a plan to see trend.";
+      el.nicotineTrendSummary.textContent = "Add your nicotine replacement or a plan to see your trend.";
     } else {
       const startMg = nonZero[0].mg;
       const endMg = nonZero[nonZero.length - 1].mg;
@@ -3965,7 +3965,7 @@ function renderNicotineTrendChart() {
       const actualDays = series.filter((s) => s.source === "actual").length;
       const plannedDays = series.filter((s) => s.source === "planned").length;
       const recentWindowLabel = `Showing the current ${Math.min(NICOTINE_TREND_DEFAULT_PAST_DAYS, series.length)}-day view ending at today. Scroll left for older days.`;
-      el.nicotineTrendSummary.textContent = `Trend: ${startMg.toFixed(1)} -> ${endMg.toFixed(1)} mg/day (${reductionPct}% down). Orange line = smoking baseline at ${baselineMg.toFixed(1)} mg/day. Actual logged days: ${actualDays}. Planned days: ${plannedDays}. ${recentWindowLabel}`;
+      el.nicotineTrendSummary.textContent = `Trend: ${startMg.toFixed(1)} -> ${endMg.toFixed(1)} mg/day (${reductionPct}% down). Orange line = smoking baseline at ${baselineMg.toFixed(1)} mg/day. Days with use added: ${actualDays}. Planned days: ${plannedDays}. ${recentWindowLabel}`;
     }
   }
 }
@@ -4032,7 +4032,7 @@ function wireNRTConfigActions() {
       }
       const removeId = target.dataset.removeCustomPatchId;
       if (removeId) {
-        const confirmDelete = window.confirm("Remove this custom patch profile?");
+        const confirmDelete = window.confirm("Delete this saved patch? Patches already in your history will stay.");
         if (!confirmDelete) return;
         removeCustomPatchProfile(removeId);
       }
@@ -4712,7 +4712,7 @@ function renderAll() {
   if (el.lastSmokeTimer) {
     el.lastSmokeTimer.textContent = Number.isFinite(getSmokeFreeStartMs())
       ? formatDuration(getSmokeFreeElapsedMs())
-      : "Add last cigarette in Profile";
+      : "Add your last cigarette in My quit";
   }
   el.levelRing.style.setProperty("--progress", String(levelData.progress));
   if (quitMs > nowMs) {
@@ -4728,16 +4728,16 @@ function renderAll() {
   el.nrtSpent.textContent = formatMoney(getNRTSpent());
   if (el.netSavings) el.netSavings.textContent = formatMoney(getMoneySaved() - getNRTSpent());
   const hasTodayData = hasNicotineLogForDay() || getSmokingNicotineMgForDay() > 0;
-  if (el.nicotineToday) el.nicotineToday.textContent = hasTodayData ? `~${getCurrentNicotineEquivalentMg().toFixed(1)} mg` : "Not logged";
+  if (el.nicotineToday) el.nicotineToday.textContent = hasTodayData ? `~${getCurrentNicotineEquivalentMg().toFixed(1)} mg` : "Not added";
   const reduction = getNicotineReductionPct();
-  el.nicotineReduction.textContent = reduction == null ? "NRT not logged" : `~${Math.round(reduction)}%`;
+  el.nicotineReduction.textContent = reduction == null ? "No use added today" : `~${Math.round(reduction)}%`;
   if (el.nrtQuickSummary) {
     const dayTotals = getNRTLogTotalsForDay();
     const smokingMg = getSmokingNicotineMgForDay();
     const totalEquivalent = getCurrentNicotineEquivalentMg();
     el.nrtQuickSummary.textContent = hasTodayData
-      ? `Today: ~${totalEquivalent.toFixed(1)} mg estimated • ${dayTotals.nicotine.toFixed(1)} mg from nicotine replacement • ${smokingMg.toFixed(1)} mg from logged smoking.`
-      : "No nicotine use logged today.";
+      ? `Today: ~${totalEquivalent.toFixed(1)} mg estimated • ${dayTotals.nicotine.toFixed(1)} mg from nicotine replacement • ${smokingMg.toFixed(1)} mg from smoking you added.`
+      : "No nicotine use added today.";
   }
   if (el.nrtConfigNote) {
     const effective = getCurrentNicotineEquivalentMg();
@@ -4763,10 +4763,10 @@ function renderAll() {
     const hasNRT = hasNicotineLogForDay();
     const smokingMg = getSmokingNicotineMgForDay();
     el.nrtConfigNote.textContent = hasNRT
-      ? `Logged NRT label delivery so far: ${getCurrentNicotineMg().toFixed(1)} mg. Combined daily estimate, including logged smoking: ~${effective.toFixed(1)} mg (not a blood-level measurement). Smoking baseline estimate: ${baseline.toFixed(1)} mg/day. ${configText}`
+      ? `Nicotine replacement label delivery so far: ${getCurrentNicotineMg().toFixed(1)} mg. Combined daily estimate, including smoking you added: ~${effective.toFixed(1)} mg (not a blood-level measurement). Smoking baseline estimate: ${baseline.toFixed(1)} mg/day. ${configText}`
       : smokingMg > 0
-        ? `Logged smoking estimate: ${smokingMg.toFixed(1)} mg. No NRT use is logged today, so the combined nicotine total may be incomplete. ${configText}`
-        : "No NRT or smoking use logged today: nicotine exposure unknown, not zero. Add your patch, other NRT, or smoking entry.";
+        ? `Estimate from smoking you added: ${smokingMg.toFixed(1)} mg. No nicotine replacement has been added today, so the combined total may be incomplete. ${configText}`
+        : "Nothing has been added today, so nicotine exposure is unknown, not zero. Add any patches, other nicotine replacement or smoking to see an estimate.";
   }
   el.cigsAvoided.textContent = Math.floor(getCigsAvoided()).toLocaleString();
   el.cravingsResisted.textContent = state.cravingsResisted.toLocaleString();

@@ -649,7 +649,7 @@ test("recent patch actions use current strength while history keeps the original
   const log = { id: "wear", product: "patchCustom", timestamp: "2026-12-07T08:00:00+04:00", patchProfileId: "p", patchHours: 24, nicotineMg: 21, patchLabel: "Week two (24h, 21.0 mg)", quantity: 1 };
   api.setState({ customPatchProfiles: [profile], selectedCustomPatchId: "p", nrtLogs: [log] });
   api.renderQuickPatchActions();
-  assert.match(api.getElement("quickLogPatch24").innerHTML, /Week two \(\+14\.0 mg/);
+  assert.match(api.getElement("quickLogPatch24").innerHTML, /Put on patch<br>Week two \(14\.0 mg/);
   assert.doesNotMatch(api.getElement("quickLogPatch24").innerHTML, /21\.0/);
   assert.equal(api.getState().nrtLogs[0].patchLabel, log.patchLabel);
   assert.equal(api.logCustomPatchEarlier("p"), true);
