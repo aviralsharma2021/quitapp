@@ -323,6 +323,9 @@ let lastMilestoneSignature = "";
 let nrtHistoryVisibleDays = 12;
 let editingCustomPatchId = "";
 let editingSmokeEventId = "";
+let editingPatchLogId = "";
+let patchTimeReturnToHistory = false;
+let patchRemovalNowISO = "";
 let lastSmokingHistorySignature = "";
 const tabScrollPositions = new Map();
 let dialogBackground = [];
@@ -1729,6 +1732,7 @@ function setSlipDateTimeToNow() {
 function openSlipSheet() {
   if (!el.slipSheet) return;
   editingSmokeEventId = "";
+  if (el.closeSlip) el.closeSlip.textContent = "Cancel";
   const title = document.getElementById("slipSheetTitle");
   if (title) title.textContent = "Log Smoking";
   if (el.confirmSlipLog) el.confirmSlipLog.textContent = "Log This Entry";
@@ -1848,6 +1852,7 @@ function confirmSlipLogEntry() {
   if (el.slipEntryFields) el.slipEntryFields.hidden = true;
   if (el.slipReview) el.slipReview.hidden = true;
   if (el.slipRecovery) el.slipRecovery.hidden = false;
+  if (el.closeSlip) el.closeSlip.textContent = "Close";
   if (el.confirmSlipLog) el.confirmSlipLog.disabled = false;
   slipCommitInProgress = false;
 
@@ -2224,6 +2229,7 @@ function wireDialogAccessibility() {
       else if (sheet === el.nrtSheet) closeNRTSheet();
       else if (sheet === el.nrtLogSheet) closeNRTLogSheet();
       else if (sheet === el.nrtHistorySheet) closeNRTHistorySheet();
+      else if (sheet === document.getElementById("patchTimeSheet")) closePatchTimeSheet();
       else if (sheet === el.milestoneModal) deferMilestones();
       else if (sheet === el.levelUpModal) finishLevelUpSequence();
       return;
@@ -2294,6 +2300,22 @@ function wireNRTSheet() {
   if (openHistoryBtn) openHistoryBtn.addEventListener("click", openNRTHistorySheet);
   if (closeHistoryBtn) closeHistoryBtn.addEventListener("click", closeNRTHistorySheet);
   if (closeHistoryBackdrop) closeHistoryBackdrop.addEventListener("click", closeNRTHistorySheet);
+  document.getElementById("closePatchTime")?.addEventListener("click", closePatchTimeSheet);
+  document.getElementById("closePatchTimeBackdrop")?.addEventListener("click", closePatchTimeSheet);
+  document.getElementById("savePatchTimes")?.addEventListener("click", savePatchTimeEdit);
+  document.getElementById("patchEndNow")?.addEventListener("click", () => {
+    patchRemovalNowISO = new Date().toISOString();
+    document.getElementById("patchEndEditInput").value = toDatetimeLocal(patchRemovalNowISO);
+    document.getElementById("patchEndEditInput").removeAttribute?.("aria-invalid");
+    showLocalFeedback(document.getElementById("patchTimeFeedback"), "");
+    renderPatchWearPreview();
+  });
+  ["patchStartEditInput", "patchEndEditInput"].forEach((id) => document.getElementById(id)?.addEventListener("input", () => {
+    if (id === "patchEndEditInput") patchRemovalNowISO = "";
+    document.getElementById(id)?.removeAttribute?.("aria-invalid");
+    showLocalFeedback(document.getElementById("patchTimeFeedback"), "");
+    renderPatchWearPreview();
+  }));
 }
 
 function openNRTSheet() {
@@ -2316,6 +2338,8 @@ function resetNRTLogDraft() {
   setNRTLogDateTimeToNow();
   if (el.nrtPatchEndDateTimeInput) el.nrtPatchEndDateTimeInput.value = "";
   if (el.nrtHistoryQuantityInput) el.nrtHistoryQuantityInput.value = "1";
+  showLocalFeedback(document.getElementById("nrtLogFeedback"), "");
+  [el.nrtHistoryDateTimeInput, el.nrtPatchEndDateTimeInput, el.nrtHistoryQuantityInput].forEach((input) => input?.removeAttribute?.("aria-invalid"));
 }
 
 function closeNRTLogSheet() {
@@ -3177,21 +3201,124 @@ function getPatchWearStatusText(log, nowMs = getNow()) {
   return `Nominal ${getPatchNominalHours(log)}h course complete`;
 }
 
-function removePatchLog(logId, removedAtISO = new Date().toISOString()) {
+function validatePatchTimes(startValue, endValue) {
+  const startMs = new Date(startValue || "").getTime();
+  const endMs = endValue ? new Date(endValue).getTime() : null;
+  if (!Number.isFinite(startMs) || startMs > Date.now()) return { error: "Enter a valid patch start time that is not in the future." };
+  if (endValue && (!Number.isFinite(endMs) || endMs > Date.now())) return { error: "Enter a valid removal time that is not in the future." };
+  if (endMs !== null && endMs < startMs) return { error: "Removal must be at or after the patch start time." };
+  return { startMs, endMs };
+}
+
+function editPatchLogTimes(logId, startValue, endValue = "") {
   const log = (state.nrtLogs || []).find((entry) => String(entry.id) === String(logId));
   if (!log || !isPatchLog(log)) return false;
-  const startMs = new Date(log.timestamp || "").getTime();
-  const removedMs = new Date(removedAtISO).getTime();
-  if (!Number.isFinite(startMs) || !Number.isFinite(removedMs) || removedMs < startMs) {
-    showFeedback("Patch removal time must be after its start time.");
+  const times = validatePatchTimes(startValue, endValue);
+  if (times.error) {
+    showLocalFeedback(document.getElementById("patchTimeFeedback"), times.error);
     return false;
   }
-  log.removedAt = new Date(removedMs).toISOString();
+  // Only chronology changes: retain the dose, price and profile snapshot recorded at application.
+  log.timestamp = new Date(times.startMs).toISOString();
+  log.removedAt = times.endMs === null ? "" : new Date(times.endMs).toISOString();
   updateDailyNicotineHistory();
   lastNRTLogListSignature = "";
   saveState();
   renderAll();
-  showFeedback(`Patch removed. Today's nicotine estimate now reflects ${getPatchWearStatusText(log, removedMs)}.`);
+  showFeedback("Patch times saved. Daily nicotine estimates now reflect the recorded wear time.");
+  return true;
+}
+
+function removePatchLog(logId, removedAtISO = new Date().toISOString()) {
+  const log = (state.nrtLogs || []).find((entry) => String(entry.id) === String(logId));
+  return log ? editPatchLogTimes(logId, log.timestamp, removedAtISO) : false;
+}
+
+function openPatchTimeSheet(logId) {
+  const log = (state.nrtLogs || []).find((entry) => String(entry.id) === String(logId));
+  const sheet = document.getElementById("patchTimeSheet");
+  if (!log || !isPatchLog(log) || !sheet) return;
+  patchTimeReturnToHistory = activeDialogSheet === el.nrtHistorySheet;
+  if (patchTimeReturnToHistory) closeNRTHistorySheet();
+  editingPatchLogId = String(log.id);
+  patchRemovalNowISO = "";
+  document.getElementById("patchTimeTitle").textContent = log.removedAt ? "Edit patch times" : "Record patch removal";
+  document.getElementById("patchStartEditInput").value = toDatetimeLocal(log.timestamp);
+  document.getElementById("patchEndEditInput").value = log.removedAt ? toDatetimeLocal(log.removedAt) : "";
+  ["patchStartEditInput", "patchEndEditInput"].forEach((id) => document.getElementById(id)?.removeAttribute?.("aria-invalid"));
+  showLocalFeedback(document.getElementById("patchTimeFeedback"), "");
+  renderPatchWearPreview();
+  openAccessibleSheet(sheet, {
+    initialFocus: document.getElementById("patchEndEditInput"),
+    returnFocus: document.getElementById("openNRTHistorySheet")
+  });
+}
+
+function closePatchTimeSheet() {
+  editingPatchLogId = "";
+  patchRemovalNowISO = "";
+  closeAccessibleSheet(document.getElementById("patchTimeSheet"));
+  if (patchTimeReturnToHistory) {
+    patchTimeReturnToHistory = false;
+    openNRTHistorySheet();
+  }
+}
+
+function getPatchTimeDraft() {
+  const draft = {
+    start: document.getElementById("patchStartEditInput")?.value || "",
+    end: document.getElementById("patchEndEditInput")?.value || ""
+  };
+  const log = (state.nrtLogs || []).find((entry) => String(entry.id) === editingPatchLogId);
+  if (!log) return draft;
+  // Use the same second-preserving values for both the preview and save.
+  if (draft.start === toDatetimeLocal(log.timestamp)) draft.start = log.timestamp;
+  if (patchRemovalNowISO && draft.end === toDatetimeLocal(patchRemovalNowISO)) {
+    draft.end = patchRemovalNowISO;
+  } else if (log.removedAt && draft.end === toDatetimeLocal(log.removedAt)) {
+    draft.end = log.removedAt;
+  } else if (draft.end && draft.end === toDatetimeLocal(draft.start) && new Date(draft.end).getTime() < new Date(draft.start).getTime()) {
+    // A manually entered matching minute means zero wear, not removal before application.
+    draft.end = draft.start;
+  }
+  return draft;
+}
+
+function patchDraftOverlaps(log, times) {
+  const draftEnd = times.endMs ?? Math.min(Date.now(), times.startMs + getPatchNominalHours(log) * 3600000);
+  return (state.nrtLogs || []).some((other) => isPatchLog(other) && other.id !== log.id
+    && times.startMs < getPatchWearEndMs(other) && draftEnd > new Date(other.timestamp).getTime());
+}
+
+function renderPatchWearPreview() {
+  const preview = document.getElementById("patchWearPreview");
+  const log = (state.nrtLogs || []).find((entry) => String(entry.id) === editingPatchLogId);
+  if (!preview || !log) return;
+  const draft = getPatchTimeDraft();
+  const times = validatePatchTimes(draft.start, draft.end);
+  if (times.error) { preview.textContent = ""; return; }
+  const endMs = times.endMs ?? Date.now();
+  const hours = Math.max(0, (endMs - times.startMs) / 3600000);
+  const labelMg = Number(log.nicotineMg || 0) * Math.min(1, hours / getPatchNominalHours(log));
+  preview.textContent = `${hours.toFixed(1)} hours worn${times.endMs === null ? " so far" : ""} · ${labelMg.toFixed(1)} mg label delivery. Uses the original ${Number(log.nicotineMg).toFixed(1)} mg / ${getPatchNominalHours(log)}h patch.${patchDraftOverlaps(log, times) ? " This overlaps another patch entry; check both times before saving." : ""}`;
+}
+
+function savePatchTimeEdit() {
+  const log = (state.nrtLogs || []).find((entry) => String(entry.id) === editingPatchLogId);
+  if (!log) return false;
+  const draft = getPatchTimeDraft();
+  const times = validatePatchTimes(draft.start, draft.end);
+  if (times.error) {
+    showLocalFeedback(document.getElementById("patchTimeFeedback"), times.error);
+    const badStart = !Number.isFinite(new Date(draft.start).getTime()) || new Date(draft.start).getTime() > Date.now();
+    const input = document.getElementById(badStart ? "patchStartEditInput" : "patchEndEditInput");
+    input?.setAttribute("aria-invalid", "true");
+    input?.focus();
+    return false;
+  }
+  if (patchDraftOverlaps(log, times) && !window.confirm("These times overlap another patch entry. Save this wear period anyway?")) return false;
+  if (!editPatchLogTimes(editingPatchLogId, draft.start, draft.end)) return false;
+  closePatchTimeSheet();
   return true;
 }
 
@@ -3200,6 +3327,10 @@ function renderActivePatchList() {
   const active = [...(state.nrtLogs || [])]
     .filter((log) => isPatchActive(log))
     .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+  const homeStatus = document.getElementById("homePatchStatus");
+  if (homeStatus) homeStatus.textContent = active.length
+    ? `${active.length === 1 ? "Patch on" : `${active.length} patches on`} · ${getPatchWearStatusText(active[0]).replace("Active • ", "")}. Record when you take it off.`
+    : "Log a patch, gum or other nicotine replacement, now or for an earlier time.";
   if (!active.length) {
     el.activePatchList.innerHTML = "";
     return;
@@ -3215,7 +3346,7 @@ function renderActivePatchList() {
           <p class="mile-title">${escapeHTML(label)}</p>
           <p class="patch-strip-meta">${getPatchWearStatusText(log)} • ${todayMg.toFixed(1)} mg estimated today</p>
         </div>
-        <button class="secondary-btn" type="button" data-remove-patch-log-id="${escapeHTML(log.id)}">Remove now</button>
+        <button class="secondary-btn" type="button" data-edit-patch-times="${escapeHTML(log.id)}">Record removal</button>
       </article>
     `;
   }).join("");
@@ -3225,10 +3356,11 @@ function getPatchShortcutConfigFromLog(log) {
   if (!log || !isPatchLog(log)) return null;
   if (log.product === "patchCustom") {
     const profile = getCustomPatchProfileById(log.patchProfileId);
+    if (!profile) return null;
     return {
       type: "custom",
       profileId: log.patchProfileId || "",
-      label: log.patchLabel || profile?.label || getCustomPatchLabel(profile || { hours: log.patchHours || 0, mgPerUnit: log.nicotineMg || 0 }),
+      label: profile.label,
       mg: Number(profile?.mgPerUnit ?? log.nicotineMg ?? 0),
       hours: Number(profile?.hours ?? log.patchHours ?? 0),
       badge: "Latest"
@@ -3265,12 +3397,14 @@ function getRecentPatchShortcuts() {
     .filter(isPatchLog)
     .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
 
-  const latest = getPatchShortcutConfigFromLog(patchLogs[0]) || getFallbackPatchShortcut("patch24");
-  const previous = getPatchShortcutConfigFromLog(patchLogs[1])
-    || getFallbackPatchShortcut(latest.product === "patch24" ? "patch16" : "patch24");
+  const shortcuts = patchLogs.map(getPatchShortcutConfigFromLog).filter(Boolean);
+  const latest = shortcuts[0] || getFallbackPatchShortcut("patch24");
+  const key = (shortcut) => shortcut.type === "custom" ? `custom:${shortcut.profileId}` : shortcut.product;
+  const previousLog = shortcuts.find((shortcut) => key(shortcut) !== key(latest));
+  const previous = previousLog || getFallbackPatchShortcut(latest.product === "patch24" ? "patch16" : "patch24");
 
-  latest.badge = patchLogs[0] ? "Latest" : "Quick";
-  previous.badge = patchLogs[1] ? "Previous" : "Quick";
+  latest.badge = shortcuts.length ? "Latest" : "Quick";
+  previous.badge = previousLog ? "Previous" : "Quick";
   return [latest, previous];
 }
 
@@ -3280,6 +3414,17 @@ function applyPatchShortcut(shortcut) {
     return applyCustomPatchProfile(shortcut.profileId);
   }
   return logQuickPatch(shortcut.product === "patch16" ? "patch16" : "patch24");
+}
+
+function logCustomPatchEarlier(profileId) {
+  const profile = getCustomPatchProfileById(profileId);
+  if (!profile) return false;
+  closeNRTSheet();
+  populateNRTHistoryTypeOptions();
+  el.nrtHistoryTypeSelect.value = `custom:${profile.id}`;
+  syncNRTHistoryQuantityInput();
+  openNRTLogSheet();
+  return true;
 }
 
 function logQuickPatch(product) {
@@ -3369,6 +3514,10 @@ function renderCustomPatchList() {
         <span class="pill">${selected ? "Selected" : "Saved"}</span>
       </div>
       <p class="mile-meta">${profile.hours}h • ${Number(profile.mgPerUnit).toFixed(1)} mg • ${profile.unitsPerBox} per box</p>
+      <div class="patch-profile-actions">
+        <button class="primary-btn" data-apply-custom-patch-id="${escapeHTML(profile.id)}">Apply now</button>
+        <button class="secondary-btn" data-log-custom-patch-id="${escapeHTML(profile.id)}">Log earlier</button>
+      </div>
       <div class="rescue-actions" style="margin-top:8px;">
         <button class="secondary-btn" data-patch-edit="${escapeHTML(profile.id)}">Edit</button>
         <button class="secondary-btn" data-select-custom-patch-id="${escapeHTML(profile.id)}">Set Default</button>
@@ -3460,8 +3609,8 @@ function renderNRTLogList() {
             ? `Started ${when.toLocaleString()} • ${getPatchWearStatusText(log)}`
             : when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
           const nicotineForDay = getRawNicotineForLogOnDay(log, group.dayKey);
-          const removeButton = patch && isPatchActive(log)
-            ? `<button class="secondary-btn log-entry-remove" type="button" data-remove-patch-log-id="${escapeHTML(log.id)}">Remove now</button>`
+          const removeButton = patch
+            ? `<button class="secondary-btn log-entry-remove" type="button" data-edit-patch-times="${escapeHTML(log.id)}">${log.removedAt ? "Edit times" : "Record removal"}</button>`
             : "";
           return `
             <div class="log-entry-swipe" data-log-id="${escapeHTML(log.id)}">
@@ -3855,14 +4004,22 @@ function wireNRTConfigActions() {
     el.activePatchList.addEventListener("click", (event) => {
       const target = event.target;
       if (!(target instanceof HTMLElement)) return;
-      const logId = target.dataset.removePatchLogId;
-      if (logId) removePatchLog(logId);
+      const logId = target.dataset.editPatchTimes;
+      if (logId) openPatchTimeSheet(logId);
     });
   }
   if (el.customPatchList) {
     el.customPatchList.addEventListener("click", (event) => {
       const target = event.target;
       if (!(target instanceof HTMLElement)) return;
+      const applyId = target.dataset.applyCustomPatchId;
+      if (applyId) {
+        closeNRTSheet();
+        applyCustomPatchProfile(applyId);
+        return;
+      }
+      const earlierId = target.dataset.logCustomPatchId;
+      if (earlierId) { logCustomPatchEarlier(earlierId); return; }
       const selectId = target.dataset.selectCustomPatchId;
       if (selectId) {
         state.selectedCustomPatchId = selectId;
@@ -3886,14 +4043,16 @@ function wireNRTConfigActions() {
     el.nrtLogList.addEventListener("click", (event) => {
       const target = event.target;
       if (!(target instanceof HTMLElement)) return;
-      const removePatchId = target.dataset.removePatchLogId;
+      const action = target.closest("[data-edit-patch-times], [data-delete-nrt-log-id]");
+      if (!action || !el.nrtLogList.contains(action)) return;
+      const removePatchId = action.dataset.editPatchTimes;
       if (removePatchId) {
         event.preventDefault();
         event.stopPropagation();
-        removePatchLog(removePatchId);
+        openPatchTimeSheet(removePatchId);
         return;
       }
-      const deleteId = target.dataset.deleteNrtLogId;
+      const deleteId = action.dataset.deleteNrtLogId;
       if (!deleteId) return;
       event.preventDefault();
       event.stopPropagation();
@@ -3903,6 +4062,9 @@ function wireNRTConfigActions() {
     el.nrtLogList.addEventListener("pointerdown", (event) => {
       const target = event.target;
       if (!(target instanceof HTMLElement)) return;
+      // Capturing a button's pointer on the swipe surface retargets its click,
+      // preventing Edit times and other nested controls from activating.
+      if (target.closest("button, a, input, select, textarea, summary, [role='button'], [contenteditable='true']")) return;
       const surface = target.closest(".log-entry-surface");
       if (!(surface instanceof HTMLElement) || !el.nrtLogList.contains(surface)) return;
       const row = surface.closest(".log-entry-swipe");
@@ -4392,10 +4554,24 @@ function switchTab(tabId) {
 }
 
 function wireHomeActions() {
+  document.getElementById("homeNRTBtn")?.addEventListener("click", () => {
+    switchTab("cravingTab");
+    const tools = document.getElementById("supportTools");
+    if (tools) {
+      tools.open = true;
+      window.requestAnimationFrame(() => {
+        tools.scrollIntoView?.({ block: "start", behavior: "auto" });
+        const heading = tools.querySelector?.("h2");
+        heading?.setAttribute("tabindex", "-1");
+        heading?.focus({ preventScroll: true });
+      });
+    }
+  });
+  document.getElementById("homeSmokingBtn")?.addEventListener("click", openSlipSheet);
   if (el.protectRunBtn) {
     el.protectRunBtn.addEventListener("click", () => {
       switchTab("cravingTab");
-      showFeedback("Protect mode: get ahead of the urge before it gets louder.");
+      startRescue();
     });
   }
   if (el.viewRewardsBtn) {
@@ -4412,9 +4588,9 @@ function getHeroMoodText() {
 
   const hours = getElapsedHours();
   if (hours < 24) return "Take the first day one hour at a time. Every step counts.";
-  if (hours < 72) return "This is the rewiring window. Short urges are not worth the reset.";
-  if (hours < 168) return "You are past the first shock. Protect the streak and let momentum work.";
-  return "Your quit is compounding. Keep the urge temporary and the identity permanent.";
+  if (hours < 72) return "Take the next urge one moment at a time. Support is here whenever you need it.";
+  if (hours < 168) return "Keep the support that works for you close. Each smoke-free moment counts.";
+  return "Notice what is helping, and keep taking it one day at a time.";
 }
 
 function getProtectionStatus() {
@@ -4693,6 +4869,32 @@ function renderMilestones() {
       el.milestoneList.appendChild(group);
       entries.forEach((m) => sections.set(m.id, group));
     }
+  }
+
+  if (showAllMilestones && !filtered.length) {
+    const empty = document.createElement("section");
+    empty.className = "milestone-empty";
+    const note = document.createElement("p");
+    note.className = "subtle";
+    note.textContent = activeFilter === "nicotine"
+      ? "No nicotine milestones are available for your current plan. You can still track daily nicotine in your patch tools."
+      : "No milestones match this category for your current plan.";
+    const reset = document.createElement("button");
+    reset.type = "button";
+    reset.className = "secondary-btn";
+    reset.textContent = "Show all milestones";
+    reset.addEventListener("click", () => {
+      activeFilter = "all";
+      document.querySelectorAll(".filter").forEach((button) => {
+        const selected = button.dataset.filter === "all";
+        button.classList.toggle("active", selected);
+        button.setAttribute("aria-pressed", String(selected));
+      });
+      renderMilestones();
+    });
+    empty.appendChild(note);
+    empty.appendChild(reset);
+    el.milestoneList.appendChild(empty);
   }
 
   filtered.forEach((m) => {
