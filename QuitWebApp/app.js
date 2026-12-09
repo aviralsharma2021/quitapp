@@ -43,7 +43,7 @@ const DEFAULT_STATE = {
   dailyRecords: {},
   smokeLogByDay: {},
   dailyActionLog: {},
-  lastWeeklyReviewDate: new Date().toISOString().slice(0, 10),
+  lastWeeklyReviewDate: getTodayKey(),
   dailyNicotineHistory: {},
   milestoneStatus: {},
   milestoneClaimedAt: {},
@@ -906,12 +906,16 @@ function getCurrentNicotineEquivalentMg(dayKey = getTodayKey()) {
   return Math.max(0, getNRTEffectiveNicotineForDay(dayKey));
 }
 
-function getNicotineReductionPct() {
+function hasNicotineLogForDay(dayKey = getTodayKey()) {
+  return (state.nrtLogs || []).some((log) => getLogDayKey(log) === dayKey);
+}
+
+function getNicotineReductionPct(dayKey = getTodayKey()) {
   // Missing NRT records are unknown, not evidence that nicotine has cleared.
-  if (!(state.nrtLogs || []).some(log => getLogDayKey(log) === getTodayKey())) return null;
+  if (!hasNicotineLogForDay(dayKey)) return null;
   const baseline = getBaselineNicotineMg();
   if (baseline <= 0) return 0;
-  const current = getCurrentNicotineEquivalentMg();
+  const current = getCurrentNicotineEquivalentMg(dayKey);
   return Math.max(0, Math.min(100, ((baseline - current) / baseline) * 100));
 }
 
@@ -922,10 +926,9 @@ function updateDailyNicotineHistory() {
     if (!day) return;
     logTotals[day] = (Number(logTotals[day]) || 0) + getEffectiveNicotineForLog(log);
   });
-  const merged = { ...(state.dailyNicotineHistory || {}), ...logTotals };
-  const today = getTodayKey();
-  merged[today] = getCurrentNicotineEquivalentMg(today);
-  state.dailyNicotineHistory = merged;
+  // This history is derived from actual logs. Rebuilding it prevents a missing
+  // log from being persisted and graphed as a measured zero-nicotine day.
+  state.dailyNicotineHistory = logTotals;
 }
 
 function getRecentNicotineTrendMgPerDay() {
@@ -1023,7 +1026,10 @@ function isDayKey(value) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const [y, m, d] = value.split("-").map(Number);
   const date = new Date(Date.UTC(y, m - 1, d));
-  return Number.isFinite(date.getTime());
+  return Number.isFinite(date.getTime())
+    && date.getUTCFullYear() === y
+    && date.getUTCMonth() === m - 1
+    && date.getUTCDate() === d;
 }
 
 function parseDayKey(dayKey) {
@@ -1247,14 +1253,14 @@ function revertLatestClaimedMilestone() {
 }
 
 function getNicotineMilestones() {
-  if (!(state.nrtLogs || []).some(log => getLogDayKey(log) === getTodayKey())) return [];
+  if (!hasNicotineLogForDay()) return [];
   const current = getCurrentNicotineEquivalentMg();
   const baseline = Math.max(1, getBaselineNicotineMg());
 
   // No current product logs cannot establish complete nicotine abstinence.
   if (current <= 0.05) return [];
 
-  const reductionTargets = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+  const reductionTargets = [10, 20, 30, 40, 50, 60, 70, 80, 90];
   return reductionTargets.map((pct, idx) => {
     const targetMg = Number((baseline * (1 - pct / 100)).toFixed(1));
     return {
@@ -1262,10 +1268,8 @@ function getNicotineMilestones() {
       type: "nicotine",
       reductionPct: pct,
       targetNicotineMg: targetMg,
-      title: `${pct}% Nicotine Reduction`,
-      desc: pct < 100
-        ? `Taper NRT to ${targetMg} mg/day or lower.`
-        : "Reach zero nicotine from NRT.",
+      title: `Estimated ${pct}% Nicotine Reduction`,
+      desc: `Based on logged NRT, taper the daily estimate to ${targetMg} mg or lower.`,
       xp: 90 + idx * 35
     };
   });
@@ -1483,7 +1487,6 @@ function applyWeeklySmokingReview(window) {
   }
 
   if (smokedDays === 7) {
-    const nowISO = new Date().toISOString();
     const xpPenalty = Math.min(Number(state.activeXP || 0), Math.max(80, Math.round(Number(state.activeXP || 0) * 0.35)));
     state.activeXP = Math.max(0, Number(state.activeXP || 0) - xpPenalty);
     summary = `Weekly check (${periodLabel}): smoking logged every day (7/7). Original quit date preserved; ${xpPenalty} XP reduced.`;
@@ -1614,6 +1617,61 @@ function exportQuitBackup() {
   showFeedback("Backup downloaded. Store this file privately.");
 }
 
+function isPlainRecord(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function validateBackupPayload(payload, nowMs = Date.now()) {
+  if (payload?.format !== "quitquest-backup" || payload.version !== 1 || !isPlainRecord(payload.state)) {
+    throw new Error("Invalid QuitQuest backup format.");
+  }
+
+  const incoming = payload.state;
+  if (incoming.quitDate && typeof incoming.quitDate !== "string") throw new Error("Invalid quit date.");
+  if (incoming.lastSmokeAt && typeof incoming.lastSmokeAt !== "string") throw new Error("Invalid last cigarette date.");
+  const quitMs = incoming.quitDate ? new Date(incoming.quitDate).getTime() : NaN;
+  const lastSmokeMs = incoming.lastSmokeAt ? new Date(incoming.lastSmokeAt).getTime() : NaN;
+
+  if (incoming.quitDate && !Number.isFinite(quitMs)) throw new Error("Invalid quit date.");
+  if (incoming.profileCompleted && !Number.isFinite(quitMs)) throw new Error("Invalid quit date.");
+  if (incoming.lastSmokeAt && !Number.isFinite(lastSmokeMs)) throw new Error("Invalid last cigarette date.");
+  if (Number.isFinite(lastSmokeMs) && lastSmokeMs > nowMs) throw new Error("Last cigarette date cannot be in the future.");
+  if (Number.isFinite(lastSmokeMs) && Number.isFinite(quitMs) && lastSmokeMs < quitMs) {
+    throw new Error("Last cigarette date cannot be before the original quit date.");
+  }
+
+  const arrayKeys = ["customPatchProfiles", "nrtLogs"];
+  arrayKeys.forEach((key) => {
+    if (Object.prototype.hasOwnProperty.call(incoming, key) && !Array.isArray(incoming[key])) {
+      throw new Error(`Invalid ${key} data.`);
+    }
+  });
+
+  const recordKeys = [
+    "nrtConfigs", "nicotinePlan", "dailyRecords", "smokeLogByDay", "dailyActionLog",
+    "dailyNicotineHistory", "milestoneStatus", "milestoneClaimedAt", "milestoneClaimedXP"
+  ];
+  recordKeys.forEach((key) => {
+    if (Object.prototype.hasOwnProperty.call(incoming, key) && !isPlainRecord(incoming[key])) {
+      throw new Error(`Invalid ${key} data.`);
+    }
+  });
+
+  if (isPlainRecord(incoming.dailyRecords)) {
+    Object.values(incoming.dailyRecords).forEach((record) => {
+      if (!isPlainRecord(record) || !Array.isArray(record.ids) || !isPlainRecord(record.completed)) {
+        throw new Error("Invalid daily quest data.");
+      }
+    });
+  }
+
+  const restored = {};
+  Object.keys(DEFAULT_STATE).forEach((key) => {
+    if (Object.prototype.hasOwnProperty.call(incoming, key)) restored[key] = incoming[key];
+  });
+  return restored;
+}
+
 async function importQuitBackup(event) {
   const input = event.target;
   const file = input?.files?.[0];
@@ -1621,16 +1679,8 @@ async function importQuitBackup(event) {
   try {
     if (file.size > 2 * 1024 * 1024) throw new Error("Backup is too large.");
     const payload = JSON.parse(await file.text());
-    if (payload?.format !== "quitquest-backup" || payload.version !== 1 || !payload.state || typeof payload.state !== "object" || Array.isArray(payload.state)) {
-      throw new Error("Invalid QuitQuest backup format.");
-    }
-    if (payload.state.profileCompleted && !Number.isFinite(new Date(payload.state.quitDate).getTime())) throw new Error("Invalid quit date.");
-    if (payload.state.lastSmokeAt && !Number.isFinite(new Date(payload.state.lastSmokeAt).getTime())) throw new Error("Invalid last cigarette date.");
+    const restored = validateBackupPayload(payload);
     if (!window.confirm("Import and replace your progress on this device? Export the current progress first if you want to keep a copy.")) return;
-    const restored = {};
-    Object.keys(DEFAULT_STATE).forEach(key => {
-      if (Object.prototype.hasOwnProperty.call(payload.state, key)) restored[key] = payload.state[key];
-    });
     localStorage.setItem(STORAGE_KEY, JSON.stringify(restored));
     window.location.reload();
   } catch (error) {
@@ -3594,7 +3644,7 @@ function renderAll() {
   if (el.netSavings) el.netSavings.textContent = formatMoney(getMoneySaved() - getNRTSpent());
   if (el.nicotineToday) el.nicotineToday.textContent = `${getCurrentNicotineMg().toFixed(1)} mg`;
   const reduction = getNicotineReductionPct();
-  el.nicotineReduction.textContent = reduction == null ? "Not logged" : `~${Math.round(reduction)}%`;
+  el.nicotineReduction.textContent = reduction == null ? "NRT not logged" : `~${Math.round(reduction)}%`;
   if (el.nrtQuickSummary) {
     const dayTotals = getNRTLogTotalsForDay();
     const todayLogCount = (state.nrtLogs || []).filter((log) => getLogDayKey(log) === getTodayKey()).length;
@@ -3621,7 +3671,7 @@ function renderAll() {
       configText = `${getNRTProductLabel(product)} config: ${cfg.mgPerUnit} mg/unit.`;
     }
 
-    const hasNRT = (state.nrtLogs || []).some(log => getLogDayKey(log) === getTodayKey());
+    const hasNRT = hasNicotineLogForDay();
     el.nrtConfigNote.textContent = hasNRT
       ? `Logged NRT label strength: ${getCurrentNicotineMg().toFixed(1)} mg. Estimated daily nicotine comparison: ~${effective.toFixed(1)} mg (not a blood-level measurement). Smoking baseline estimate: ${baseline.toFixed(1)} mg/day. ${configText}`
       : "No NRT use logged today: nicotine exposure unknown, not zero. Add your patch or other NRT log.";

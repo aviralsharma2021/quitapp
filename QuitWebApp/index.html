@@ -106,8 +106,8 @@
         <div class="hero-metrics">
           <p class="small-label">QUIT JOURNEY</p>
           <p id="timeClean" class="timer">00:00:00</p>
-          <p class="small-label" style="margin-top:9px;">CURRENT SMOKE-FREE STREAK</p>
-          <p id="lastSmokeTimer" class="timer" style="font-size:clamp(1.05rem,4vw,1.6rem);">00:00:00</p>
+          <p class="small-label streak-label">CURRENT SMOKE-FREE STREAK</p>
+          <p id="lastSmokeTimer" class="timer streak-timer">00:00:00</p>
           <div class="hero-row">
             <span id="xpText">0 XP</span>
             <span id="trustScore">Trust 50</span>
@@ -153,8 +153,8 @@
           <h3 id="nrtSpent">$0.00</h3>
         </article>
         <article class="card stat-card">
-          <p>Nicotine Reduction</p>
-          <h3 id="nicotineReduction">0%</h3>
+          <p>Estimated Nicotine Reduction</p>
+          <h3 id="nicotineReduction">NRT not logged</h3>
         </article>
       </section>
 
@@ -357,8 +357,8 @@
         <p id="baselineEstimateText" class="subtle">Estimated baseline nicotine: 0 mg/day</p>
         <p class="subtle">Configure and log NRT in the Crave tab.</p>
         <button id="saveProfile" class="primary-btn">Save Profile</button>
-        <section class="card" style="margin-top:12px;">
-          <h3>Local progress backup</h3>
+        <section class="backup-panel" aria-labelledby="backupTitle">
+          <h3 id="backupTitle">Local progress backup</h3>
           <p class="subtle">Progress stays in this browser. Export a private JSON backup before changing phones, clearing site data, or restoring another backup.</p>
           <div class="rescue-actions">
             <button id="backupExport" class="secondary-btn" type="button">Export backup</button>
