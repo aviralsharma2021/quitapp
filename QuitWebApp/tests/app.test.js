@@ -41,13 +41,15 @@ function makeElement() {
   return element;
 }
 
-function loadApp() {
+function loadApp(sharedStorage) {
   let clockOffset = 0;
   class TestDate extends Date {
     constructor(...args) { super(...(args.length ? args : [Date.now() + clockOffset])); }
     static now() { return Date.now() + clockOffset; }
   }
-  const storage = new Map();
+  const storage = sharedStorage || new Map();
+  const windowListeners = new Map();
+  const intervals = [];
   const elements = new Map();
   const body = makeElement();
   const document = {
@@ -67,7 +69,7 @@ function loadApp() {
     removeItem(key) { storage.delete(key); }
   };
   const window = {
-    addEventListener() {},
+    addEventListener(type, handler) { windowListeners.set(type, handler); },
     alert() {},
     confirm() { return true; },
     location: { reload() {} },
@@ -92,7 +94,7 @@ function loadApp() {
     Boolean,
     setTimeout() { return 0; },
     clearTimeout() {},
-    setInterval() { return 0; },
+    setInterval(callback) { intervals.push(callback); return intervals.length; },
     clearInterval() {}
   });
   const appPath = path.join(__dirname, "..", "app.js");
@@ -146,6 +148,7 @@ function loadApp() {
       exportQuitBackup,
       importQuitBackup,
       readSavedState() { return JSON.parse(localStorage.getItem(STORAGE_KEY)); },
+      receiveStorageChange() { window.dispatchStorageChange(); },
       setReload(fn) { window.location.reload = fn; },
       setConfirm(fn) { window.confirm = fn; },
       captureExport(fn) { URL.createObjectURL = (blob) => { fn(blob); return "blob:test"; }; },
@@ -166,8 +169,10 @@ function loadApp() {
       getState() { return JSON.parse(JSON.stringify(state)); }
     };
   `;
+  window.dispatchStorageChange = () => windowListeners.get("storage")?.({ storageArea: localStorage, key: "quitQuestStateV1" });
   vm.runInContext(source, context, { filename: appPath });
   context.__testApi.advanceTime = ms => { clockOffset += ms; };
+  context.__testApi.tick = () => intervals[0]();
   return context.__testApi;
 }
 
@@ -351,6 +356,29 @@ test("chart pixel backing stays bounded across repeated high-DPR renders", () =>
   assert.equal(api.getElement("nicotineEmptyState").hidden, false);
 });
 
+test("short nicotine charts fit an iPhone and redraws preserve the chosen history position", () => {
+  const api = loadApp();
+  const canvas = api.getElement("nicotineTrendChart");
+  canvas.getContext = () => new Proxy({}, { get(target, prop) { return target[prop] || (() => {}); } });
+  canvas.parentElement = { clientWidth: 345, scrollLeft: 0 };
+  const now = new Date().toISOString();
+  const recent = new Date(Date.now() - 2 * 86400000).toISOString();
+  api.setState({ quitDate: recent, nrtLogs: [{ id: "recent", product: "gum", timestamp: recent, quantity: 1, nicotineMg: 2 }] });
+  api.updateDailyNicotineHistory();
+  api.drawChart(3);
+  assert.equal(canvas.style.width, "345px", "three days must not create horizontal overflow");
+  assert.equal(canvas.parentElement.scrollLeft, 0, "keep the y-axis visible");
+
+  const earlier = new Date(Date.now() - 60 * 86400000).toISOString();
+  api.setState({ quitDate: earlier, nrtLogs: [{ id: "earlier", product: "gum", timestamp: earlier, quantity: 1, nicotineMg: 2 }, { id: "now", product: "gum", timestamp: now, quantity: 1, nicotineMg: 2 }] });
+  api.updateDailyNicotineHistory();
+  api.drawChart(3);
+  canvas.parentElement.scrollLeft = 125;
+  api.advanceTime(1000);
+  api.drawChart(3);
+  assert.equal(canvas.parentElement.scrollLeft, 125, "a timer redraw must not jump back to today");
+});
+
 test("new NRT entries discard prior historical timestamps and removal", () => {
   const api = loadApp();
   api.setElementValue("nrtHistoryDateTimeInput", "2020-01-01T08:00");
@@ -512,6 +540,40 @@ test("reviews a smoking entry before committing and can undo the full change", (
   assert.equal(api.getState().smokeEvents.length, 0);
   assert.equal(api.getState().streakShields, 1);
   assert.equal(api.getState().activeXP, 20);
+});
+
+test("a stale tab timer cannot overwrite a new slip and synced tabs preserve both user actions", () => {
+  const storage = new Map();
+  const first = loadApp(storage);
+  first.setState({ quitDate: new Date(Date.now() - 48 * 3600000).toISOString(), profileCompleted: true });
+  first.saveState();
+  const second = loadApp(storage);
+  first.receiveStorageChange();
+
+  first.setElementValue("slipDateTimeInput", new Date(Date.now() - 3600000).toISOString());
+  first.setElementValue("slipCountInput", "1");
+  first.reviewSlipLogEntry();
+  const firstSlip = first.confirmSlipLogEntry();
+  const savedAfterSlip = JSON.stringify(first.readSavedState());
+  assert.equal(first.readSavedState().smokeEvents[0].id, firstSlip.id);
+  assert.match(first.getElement("smokingHistoryList").innerHTML, /1 cigarette or session</);
+
+  // Deliberately delay the browser storage event: the stale timer must still be read-only.
+  second.tick();
+  second.tick();
+  assert.equal(JSON.stringify(second.readSavedState()), savedAfterSlip);
+  second.receiveStorageChange();
+  assert.equal(second.getState().smokeEvents[0].id, firstSlip.id);
+  assert.equal(second.getState().lastSmokeAt, firstSlip.timestamp);
+
+  second.setElementValue("slipDateTimeInput", new Date(Date.now() - 1800000).toISOString());
+  second.setElementValue("slipCountInput", "2");
+  second.reviewSlipLogEntry();
+  const secondSlip = second.confirmSlipLogEntry();
+  assert.deepEqual(second.readSavedState().smokeEvents.map((event) => event.id), [firstSlip.id, secondSlip.id]);
+  first.receiveStorageChange();
+  assert.equal(first.getState().smokeEvents.length, 2);
+  assert.equal(first.getState().lastSmokeAt, secondSlip.timestamp);
 });
 
 function localDayKeyForTest(date) {

@@ -542,6 +542,14 @@ window.addEventListener("resize", () => {
   if (!hasConfiguredProfile()) return;
   renderNicotineTrendChart();
 });
+window.addEventListener("storage", (event) => {
+  if (event.storageArea !== localStorage || (event.key !== STORAGE_KEY && event.key !== null)) return;
+  // Read the latest value, since several updates may have arrived while this tab was asleep.
+  // Keep open form drafts intact; only the underlying saved progress changes.
+  state = loadState();
+  clearSlipUndo();
+  renderAll();
+});
 
 setInterval(() => {
   if (!hasConfiguredProfile()) return;
@@ -1949,7 +1957,7 @@ function renderSmokingHistory() {
   const signature = JSON.stringify(events);
   if (signature === lastSmokingHistorySignature) return;
   lastSmokingHistorySignature = signature;
-  list.innerHTML = events.length ? events.map((event) => `<article class="smoking-history-entry"><p>${escapeHTML(new Date(event.timestamp).toLocaleString())} • ${event.count} cigarettes or sessions</p><div class="history-entry-actions"><button class="secondary-btn" data-edit-smoke-id="${escapeHTML(event.id)}">Edit</button><button class="secondary-btn" data-delete-smoke-id="${escapeHTML(event.id)}">Delete from history</button></div></article>`).join("") : '<p class="subtle">Nothing in your smoking history. If you have a slip, you can change its time or amount here later.</p>';
+  list.innerHTML = events.length ? events.map((event) => `<article class="smoking-history-entry"><p>${escapeHTML(new Date(event.timestamp).toLocaleString())} • ${event.count} ${event.count === 1 ? "cigarette or session" : "cigarettes or sessions"}</p><div class="history-entry-actions"><button class="secondary-btn" data-edit-smoke-id="${escapeHTML(event.id)}">Edit</button><button class="secondary-btn" data-delete-smoke-id="${escapeHTML(event.id)}">Delete from history</button></div></article>`).join("") : '<p class="subtle">Nothing in your smoking history. If you have a slip, you can change its time or amount here later.</p>';
 }
 
 function wireRecoveryActions() {
@@ -3844,7 +3852,8 @@ function renderNicotineTrendChart() {
   if (signature === lastNicotineTrendSignature) return;
   lastNicotineTrendSignature = signature;
 
-  const cssWidth = Math.max(visibleWidth, Math.min(1440, Math.max(360, series.length * 18)));
+  const previousScrollLeft = Number(wrapper?.scrollLeft || 0);
+  const cssWidth = Math.max(visibleWidth, Math.min(1440, series.length * 18));
   const cssHeight = 220;
   const dpr = Math.max(1, Math.min(3, Number(window.devicePixelRatio) || 1));
 
@@ -3943,7 +3952,7 @@ function renderNicotineTrendChart() {
 
   const scrollAnchorIndex = Math.max(0, series.findIndex((s) => s.dayKey === today));
   const maxScroll = Math.max(0, cssWidth - visibleWidth);
-  if (wrapper && maxScroll > 0) {
+  if (wrapper && maxScroll > 0 && !canvas.dataset.scrollPositioned) {
     const targetScroll = Math.max(
       0,
       Math.min(
@@ -3952,7 +3961,10 @@ function renderNicotineTrendChart() {
       )
     );
     wrapper.scrollLeft = targetScroll;
+  } else if (wrapper) {
+    wrapper.scrollLeft = Math.min(maxScroll, previousScrollLeft);
   }
+  canvas.dataset.scrollPositioned = "true";
 
   const nonZero = series.filter((s) => s.mg > 0);
   if (el.nicotineTrendSummary) {
@@ -4784,7 +4796,8 @@ function renderAll() {
   renderNicotineTrendChart();
   renderStorageHealth();
 
-  saveState({ reportError: false });
+  // Timer refreshes only derive the display. Persist at the action that changes progress,
+  // otherwise a sleeping or stale tab can overwrite a newer save from another tab.
 }
 
 function renderNextUnlock() {

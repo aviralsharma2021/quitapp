@@ -13,7 +13,7 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="stylesheet" href="styles.css?v=20261210-iphone-ux-v11" />
+  <link rel="stylesheet" href="styles.css?v=20261210-iphone-ux-v12" />
 </head>
 <body>
   <div class="ambient">
@@ -332,6 +332,7 @@
           <button id="closeProfile" class="chip-btn">Cancel</button>
         </div>
         <p class="subtle">Your quit date, past habits and progress live here.</p>
+        <h3 class="profile-section-title">Your quit dates</h3>
         <label>When you first quit
           <input id="quitDateInput" type="datetime-local" required aria-describedby="profileFeedback" />
         </label>
@@ -339,7 +340,8 @@
           <input id="lastSmokeAtInput" type="datetime-local" />
         </label>
         <p class="subtle">A slip starts a new smoke-free streak. Your original quit date stays the same. If your last cigarette is missing, add its time here.</p>
-        <label>Product
+        <h3 class="profile-section-title">Before you quit</h3>
+        <label>What you smoked
           <select id="productTypeInput">
             <option value="cigarettes">Cigarettes</option>
             <option value="vape">Vape</option>
@@ -357,7 +359,7 @@
             <option value="AUD">AUD (A$)</option>
           </select>
         </label>
-        <label>Daily use (cigs or sessions)
+        <label>How many a day? (cigarettes or sessions)
           <input id="dailyInput" type="number" min="1" max="200" step="1" required aria-describedby="profileFeedback" />
         </label>
         <label>Cost per pack/pod
@@ -366,6 +368,7 @@
         <label>Units per pack/pod
           <input id="packSizeInput" type="number" min="1" max="100" step="1" required aria-describedby="profileFeedback" />
         </label>
+        <h3 class="profile-section-title">Nicotine estimate</h3>
         <label>Cigarette strength
           <select id="cigaretteStrengthInput">
             <option value="mild">Mild</option>
@@ -587,6 +590,6 @@
     </nav>
   </main>
 
-  <script src="app.js?v=20261210-iphone-ux-v11"></script>
+  <script src="app.js?v=20261210-iphone-ux-v12"></script>
 </body>
 </html>
