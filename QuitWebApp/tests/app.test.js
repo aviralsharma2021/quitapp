@@ -11,6 +11,7 @@ function makeElement() {
   const attributes = new Map();
   const listeners = new Map();
   const element = {
+    __testElement: true,
     value: "",
     textContent: "",
     get innerHTML() { return html; },
@@ -24,6 +25,7 @@ function makeElement() {
     style: { setProperty() {} },
     classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
     addEventListener(type, listener) { listeners.set(type, listener); },
+    dispatch(type, event) { return listeners.get(type)?.(event); },
     removeEventListener() {},
     appendChild(child) { this.children.push(child); return child; },
     remove() {},
@@ -76,6 +78,7 @@ function loadApp() {
     document,
     window,
     localStorage,
+    HTMLElement: class { static [Symbol.hasInstance](value) { return Boolean(value?.__testElement); } },
     Blob,
     URL: { createObjectURL() { return "blob:test"; }, revokeObjectURL() {} },
     Date: TestDate,
@@ -121,6 +124,17 @@ function loadApp() {
       saveProfileForm,
       saveWelcomeProfileForm,
       saveNRTUsageLog,
+      editPatchLogTimes,
+      openPatchTimeSheet,
+      closePatchTimeSheet,
+      openNRTHistorySheet,
+      savePatchTimeEdit,
+      getPatchShortcutConfigFromLog,
+      renderQuickPatchActions,
+      logCustomPatchEarlier,
+      wireHomeActions,
+      rescueIsRunning() { return rescueRunning; },
+      setMilestoneView(filter) { showAllMilestones = true; activeFilter = filter; lastMilestoneSignature = ""; },
       openProfileSheet,
       closeProfileSheet,
       hydrateProfileForm,
@@ -569,6 +583,180 @@ test("exported JSON restores through the actual file import flow; cancel and mal
   assert.equal(reloads, 1);
 });
 
+test("editing an existing patch recalculates local days without changing its dose snapshot", () => {
+  const api = loadApp();
+  const log = { id: "wear", product: "patchCustom", timestamp: "2026-12-07T20:00:00+04:00", removedAt: "", patchHours: 24, nicotineMg: 21, cost: 5, quantity: 1, patchProfileId: "p", patchLabel: "Original 21 mg" };
+  api.setState({ nrtLogs: [log] });
+  assert.equal(api.editPatchLogTimes("wear", "2026-12-07T20:00:00+04:00", "2026-12-08T08:00:00+04:00"), true);
+  let saved = api.getState().nrtLogs[0];
+  assert.equal(api.getRawNicotineForLogOnDay(saved, "2026-12-07"), 3.5);
+  assert.equal(api.getRawNicotineForLogOnDay(saved, "2026-12-08"), 7);
+  assert.equal(saved.nicotineMg, 21);
+  assert.equal(saved.patchHours, 24);
+  assert.equal(saved.cost, 5);
+  assert.equal(saved.patchLabel, "Original 21 mg");
+  assert.equal(api.editPatchLogTimes("wear", "2026-12-06T08:00:00+04:00", "2026-12-06T20:00:00+04:00"), true);
+  saved = api.getState().nrtLogs[0];
+  assert.equal(api.getRawNicotineForLogOnDay(saved, "2026-12-06"), 10.5);
+  assert.equal(api.getRawNicotineForLogOnDay(saved, "2026-12-07"), 0);
+  assert.equal(api.getState().dailyNicotineHistory["2026-12-07"], undefined);
+  assert.equal(api.getState().dailyNicotineHistory["2026-12-08"], undefined);
+});
+
+test("invalid patch corrections preserve state and cancelling returns to history", () => {
+  const api = loadApp();
+  const now = new Date();
+  const start = new Date(now.getTime() - 3600000).toISOString();
+  api.setState({ nrtLogs: [{ id: "wear", product: "patch24", timestamp: start, removedAt: "", patchHours: 24, nicotineMg: 21, cost: 5, quantity: 1 }] });
+  const before = api.getState();
+  for (const [from, to] of [["", ""], ["invalid", ""], [new Date(now.getTime() + 3600000).toISOString(), ""], [start, "invalid"], [start, new Date(now.getTime() + 3600000).toISOString()], [start, new Date(now.getTime() - 7200000).toISOString()]]) {
+    assert.equal(api.editPatchLogTimes("wear", from, to), false);
+    assert.deepEqual(api.getState(), before);
+  }
+  api.openNRTHistorySheet();
+  api.openPatchTimeSheet("wear");
+  assert.equal(api.modalState().active, api.getElement("patchTimeSheet"));
+  assert.equal(api.getElement("nrtHistorySheet").getAttribute("aria-hidden"), "true");
+  api.setElementValue("patchStartEditInput", "");
+  api.closePatchTimeSheet();
+  assert.equal(api.modalState().active, api.getElement("nrtHistorySheet"));
+  assert.deepEqual(api.getState(), before);
+});
+
+test("overlapping patch corrections require confirmation and retain the draft when declined", () => {
+  const api = loadApp();
+  api.setState({ nrtLogs: [
+    { id: "a", product: "patch24", timestamp: "2026-12-07T08:00:00+04:00", removedAt: "2026-12-07T12:00:00+04:00", patchHours: 24, nicotineMg: 21, cost: 5, quantity: 1 },
+    { id: "b", product: "patch24", timestamp: "2026-12-07T14:00:00+04:00", removedAt: "2026-12-07T18:00:00+04:00", patchHours: 24, nicotineMg: 21, cost: 5, quantity: 1 }
+  ] });
+  api.openPatchTimeSheet("a");
+  api.setElementValue("patchEndEditInput", "2026-12-07T16:00");
+  const before = api.getState();
+  let asked = false;
+  api.setConfirm(() => { asked = true; return false; });
+  assert.equal(api.savePatchTimeEdit(), false);
+  assert.equal(asked, true);
+  assert.deepEqual(api.getState(), before);
+  assert.equal(api.getElement("patchEndEditInput").value, "2026-12-07T16:00");
+  api.setConfirm(() => true);
+  assert.equal(api.savePatchTimeEdit(), true);
+  assert.equal(api.getState().nrtLogs[0].removedAt, "2026-12-07T12:00:00.000Z");
+});
+
+test("recent patch actions use current strength while history keeps the original label", () => {
+  const api = loadApp();
+  const profile = { id: "p", label: "Week two", hours: 24, mgPerUnit: 14, unitsPerBox: 7, boxCost: 35 };
+  const log = { id: "wear", product: "patchCustom", timestamp: "2026-12-07T08:00:00+04:00", patchProfileId: "p", patchHours: 24, nicotineMg: 21, patchLabel: "Week two (24h, 21.0 mg)", quantity: 1 };
+  api.setState({ customPatchProfiles: [profile], selectedCustomPatchId: "p", nrtLogs: [log] });
+  api.renderQuickPatchActions();
+  assert.match(api.getElement("quickLogPatch24").innerHTML, /Week two \(\+14\.0 mg/);
+  assert.doesNotMatch(api.getElement("quickLogPatch24").innerHTML, /21\.0/);
+  assert.equal(api.getState().nrtLogs[0].patchLabel, log.patchLabel);
+  assert.equal(api.logCustomPatchEarlier("p"), true);
+  assert.equal(api.getElement("nrtHistoryTypeSelect").value, "custom:p");
+  assert.equal(api.getElement("nrtPatchEndDateTimeInput").value, "");
+  assert.equal(api.modalState().active, api.getElement("nrtLogSheet"));
+  api.setState({ nrtLogs: [log], customPatchProfiles: [] });
+  assert.equal(api.getPatchShortcutConfigFromLog(log), null);
+});
+
+test("empty milestone filters explain the state and can reset to all", () => {
+  const api = loadApp();
+  api.setMilestoneView("nicotine");
+  api.renderMilestones();
+  const list = api.getElement("milestoneList");
+  const empty = list.children[0];
+  assert.match(empty.children[0].textContent, /No nicotine milestones/);
+  assert.equal(empty.children[1].textContent, "Show all milestones");
+  empty.children[1].click();
+  assert.ok(list.children.length > 1);
+});
+
+test("Home actions start rescue and open nicotine tools directly", () => {
+  const api = loadApp();
+  api.setAnimationFrame((fn) => fn());
+  api.wireHomeActions();
+  api.getElement("homeNRTBtn").click();
+  assert.equal(api.getElement("supportTools").open, true);
+  api.getElement("protectRunBtn").click();
+  assert.equal(api.rescueIsRunning(), true);
+  api.getElement("homeSmokingBtn").click();
+  assert.equal(api.modalState().active, api.getElement("slipSheet"));
+  assert.equal(api.getElement("closeSlip").textContent, "Cancel");
+});
+
+test("patch history edit buttons are not captured by swipe gestures and nested clicks open the editor", () => {
+  const api = loadApp();
+  api.setState({ nrtLogs: [{ id: "wear", product: "patch24", timestamp: "2026-12-07T08:00:00+04:00", removedAt: "2026-12-07T20:00:00+04:00", patchHours: 24, nicotineMg: 21, quantity: 1 }] });
+  const list = api.getElement("nrtLogList");
+  const button = makeElement();
+  button.dataset.editPatchTimes = "wear";
+  const child = makeElement();
+  let surfaceLookups = 0;
+  child.closest = (selector) => {
+    if (selector === ".log-entry-surface") { surfaceLookups++; throw new Error("An interactive target must not start a swipe"); }
+    return button;
+  };
+  list.contains = (node) => node === button;
+  list.dispatch("pointerdown", { target: child, pointerId: 1, clientX: 100, clientY: 100 });
+  assert.equal(surfaceLookups, 0);
+  let prevented = false;
+  list.dispatch("click", { target: child, preventDefault() { prevented = true; }, stopPropagation() {} });
+  assert.equal(prevented, true);
+  assert.equal(api.modalState().active, api.getElement("patchTimeSheet"));
+  assert.equal(api.getElement("patchStartEditInput").value, "2026-12-07T08:00");
+  assert.equal(api.getElement("patchEndEditInput").value, "2026-12-07T20:00");
+});
+
+test("same-minute removal via Now keeps seconds and saves through the actual buttons", () => {
+  const api = loadApp();
+  const targetNow = new Date("2026-12-09T16:00:35+04:00").getTime();
+  api.advanceTime(targetNow - Date.now());
+  api.setState({ nrtLogs: [{ id: "wear", product: "patch24", timestamp: "2026-12-09T12:00:20.000Z", removedAt: "", patchHours: 24, nicotineMg: 21, quantity: 1 }] });
+  api.openPatchTimeSheet("wear");
+  api.getElement("patchEndNow").click();
+  assert.equal(api.getElement("patchEndEditInput").value, "2026-12-09T16:00");
+  assert.doesNotMatch(api.getElement("patchWearPreview").textContent, /Removal must/);
+  api.getElement("savePatchTimes").click();
+  const saved = api.getState().nrtLogs[0];
+  assert.equal(saved.timestamp, "2026-12-09T12:00:20.000Z");
+  assert.ok(new Date(saved.removedAt).getTime() >= targetNow - 100);
+  assert.ok(new Date(saved.removedAt).getTime() < targetNow + 1000);
+  assert.equal(api.modalState().active, null);
+});
+
+test("manual matching-minute removal is zero wear and invalid preview does not repeat the error", () => {
+  const api = loadApp();
+  api.setState({ nrtLogs: [{ id: "wear", product: "patch24", timestamp: "2026-12-07T04:00:20.000Z", removedAt: "", patchHours: 24, nicotineMg: 21, quantity: 1 }] });
+  api.openPatchTimeSheet("wear");
+  api.setElementValue("patchEndEditInput", "2026-12-07T07:59");
+  api.getElement("patchEndEditInput").dispatch("input", {});
+  assert.equal(api.getElement("patchWearPreview").textContent, "");
+  assert.equal(api.savePatchTimeEdit(), false);
+  assert.match(api.getElement("patchTimeFeedback").textContent, /Removal must/);
+  api.setElementValue("patchEndEditInput", "2026-12-07T08:00");
+  api.getElement("patchEndEditInput").dispatch("input", {});
+  assert.equal(api.getElement("patchTimeFeedback").textContent, "");
+  assert.equal(api.savePatchTimeEdit(), true);
+  const saved = api.getState().nrtLogs[0];
+  assert.equal(saved.removedAt, saved.timestamp);
+  assert.equal(api.getRawNicotineForLogOnDay(saved, "2026-12-07"), 0);
+});
+
+test("repeated applications of one profile do not duplicate recent patch shortcuts", () => {
+  const api = loadApp();
+  api.setState({ customPatchProfiles: [{ id: "p", label: "Week two", hours: 24, mgPerUnit: 14, unitsPerBox: 7, boxCost: 35 }], nrtLogs: [
+    { id: "a", product: "patchCustom", patchProfileId: "p", timestamp: "2026-12-07T08:00:00+04:00", patchHours: 24, nicotineMg: 14 },
+    { id: "b", product: "patchCustom", patchProfileId: "p", timestamp: "2026-12-08T08:00:00+04:00", patchHours: 24, nicotineMg: 14 }
+  ] });
+  api.renderQuickPatchActions();
+  const latest = JSON.parse(api.getElement("quickLogPatch24").dataset.patchShortcut);
+  const previous = JSON.parse(api.getElement("quickLogPatch16").dataset.patchShortcut);
+  assert.equal(latest.profileId, "p");
+  assert.equal(previous.type, "builtIn");
+  assert.equal(previous.badge, "Quick");
+});
+
 test("the interface exposes hardened mobile smoking, patch, and backup controls", () => {
   const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
   const css = fs.readFileSync(path.join(__dirname, "..", "styles.css"), "utf8");
@@ -577,14 +765,17 @@ test("the interface exposes hardened mobile smoking, patch, and backup controls"
     "appStatus", "appStatusAction", "slipSheet", "slipDateTimeInput", "slipCountInput", "saveSlipLog",
     "slipReview", "confirmSlipLog", "startSlipRescue", "storageHealth", "lastBackupStatus",
     "nrtPatchEndDateTimeInput", "nrtPatchEndUseNowBtn", "activePatchList", "supportTools",
-    "undoSlipRecovery", "smokingHistoryList", "loadMoreNRTHistory", "cancelCustomPatchEdit", "nicotineDataBody"
+    "undoSlipRecovery", "smokingHistoryList", "loadMoreNRTHistory", "cancelCustomPatchEdit", "nicotineDataBody",
+    "patchTimeSheet", "patchStartEditInput", "patchEndEditInput", "savePatchTimes", "homeNRTBtn", "homeSmokingBtn"
   ]) {
     assert.match(html, new RegExp(`id=["']${id}["']`));
   }
-  assert.match(html, /Estimated Nicotine Reduction/);
+  assert.match(html, /Estimated nicotine reduction/i);
   assert.match(html, /role="dialog" aria-modal="true"/);
-  assert.match(html, /app\.js\?v=20261209-iphone-ux-v6/);
-  assert.match(html, /styles\.css\?v=20261209-iphone-ux-v6/);
+  const scriptVersion = html.match(/app\.js\?v=([^"']+)/)?.[1];
+  const styleVersion = html.match(/styles\.css\?v=([^"']+)/)?.[1];
+  assert.ok(scriptVersion, "script must declare a release cache version");
+  assert.equal(styleVersion, scriptVersion, "styles and scripts must ship together");
   assert.match(css, /\.welcome-gate\[hidden\]\s*\{\s*display:\s*none;/);
   assert.match(css, /\.welcome-form-card\[hidden\]\s*\{\s*display:\s*none;/);
   assert.match(css, /@media \(pointer: coarse\)/);

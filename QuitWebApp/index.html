@@ -13,7 +13,7 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="stylesheet" href="styles.css?v=20261209-iphone-ux-v6" />
+  <link rel="stylesheet" href="styles.css?v=20261210-iphone-ux-v10" />
 </head>
 <body>
   <div class="ambient">
@@ -25,8 +25,7 @@
   <main class="phone-shell">
     <section id="welcomeGate" class="welcome-gate" hidden>
       <section class="card welcome-hero-card">
-        <p class="kicker">QuitQuest</p>
-        <h1>Start With A Real Quit</h1>
+        <h1>Start your quit journey</h1>
         <p class="subtle">Use your actual quit date so the timer and milestones begin from the right moment.</p>
       </section>
 
@@ -93,8 +92,7 @@
 
     <header class="app-top reveal-1">
       <div>
-        <p class="kicker">QuitQuest</p>
-        <h1>Future You Wins</h1>
+        <h1>QuitQuest</h1>
       </div>
       <button id="openProfile" class="chip-btn">Profile</button>
     </header>
@@ -105,86 +103,66 @@
     </div>
 
     <section id="homeTab" class="tab-pane active">
-      <section class="hero card reveal-2">
-        <div class="ring-wrap">
-          <div id="levelRing" class="ring" style="--progress: 0.32;">
-            <div class="ring-inner">
-              <p class="small-label">LEVEL</p>
-              <p id="levelValue" class="big-number">1</p>
-            </div>
-          </div>
-        </div>
-        <div class="hero-metrics">
-          <p class="small-label">QUIT JOURNEY</p>
-          <p id="timeClean" class="timer">00:00:00</p>
-          <p class="small-label streak-label">CURRENT SMOKE-FREE STREAK</p>
-          <p id="lastSmokeTimer" class="timer streak-timer">00:00:00</p>
-          <div class="hero-row">
+      <section class="home-streak">
+        <h2>Your smoke-free time</h2>
+        <p id="lastSmokeTimer" class="timer home-streak-time">00:00:00</p>
+        <p class="journey-context">Original quit journey <span id="timeClean">00:00:00</span></p>
+        <p id="heroMood" class="hero-mood">You are building something worth protecting.</p>
+        <button id="protectRunBtn" class="primary-btn">Start craving rescue</button>
+        <button id="homeSmokingBtn" class="text-action" type="button">Log smoking</button>
+      </section>
+
+      <section class="card home-support">
+        <h2>Nicotine &amp; patches</h2>
+        <p id="homePatchStatus" class="subtle">Log what you use, including when you put on or remove a patch.</p>
+        <button id="homeNRTBtn" class="secondary-btn" type="button">Log or manage nicotine</button>
+      </section>
+
+      <dl class="home-impact">
+        <div><dt>Money saved</dt><dd id="moneySaved">$0.00</dd></div>
+        <div><dt>Cigs / puffs avoided</dt><dd id="cigsAvoided">0</dd></div>
+      </dl>
+
+      <details class="progress-details">
+        <summary>Progress &amp; rewards</summary>
+        <div class="progress-details-body">
+          <div id="levelRing" class="level-summary">
+            <span>Level <strong id="levelValue">1</strong></span>
             <span id="xpText">0 XP</span>
             <span id="trustScore">Support 50</span>
           </div>
-          <p id="heroMood" class="hero-mood">You are building something worth protecting.</p>
-        </div>
-      </section>
-
-      <section class="card protect-card reveal-3">
+          <dl class="progress-facts">
+            <div><dt>Cravings resisted</dt><dd id="cravingsResisted">0</dd></div>
+            <div><dt>Quit shields</dt><dd id="shieldCount">0</dd></div>
+            <div><dt>Support invested</dt><dd id="nrtSpent">$0.00</dd></div>
+            <div><dt>Estimated nicotine reduction</dt><dd id="nicotineReduction">NRT not logged</dd></div>
+          </dl>
+          <section class="progress-section">
+            <div class="section-head"><h3>Daily support</h3><span id="protectPill" class="pill">Building 1/5</span></div>
+            <p id="protectTitle" class="next-title">Take your next small step.</p>
+            <p id="protectCopy" class="subtle">Choose the support that helps you today.</p>
+            <div id="guardMeter" class="guard-meter" aria-hidden="true"></div>
+            <p id="protectLossText" class="protect-loss">Your progress remains yours.</p>
+          </section>
+      <section class="progress-section">
         <div class="section-head">
-          <h2>Protect The Run</h2>
-          <span id="protectPill" class="pill">Guard 1/5</span>
-        </div>
-        <p id="protectTitle" class="next-title">The next urge is not worth the progress you already own.</p>
-        <p id="protectCopy" class="subtle">You start each day with momentum. Build protection by using rescue early, finishing small quests, and keeping your support tools close.</p>
-        <div id="guardMeter" class="guard-meter" aria-hidden="true"></div>
-        <p id="protectLossText" class="protect-loss">Every support action helps you through the next urge. Your progress remains yours.</p>
-        <div class="protect-actions">
-          <button id="protectRunBtn" class="primary-btn">Protect My Quit</button>
-          <button id="viewRewardsBtn" class="secondary-btn">See Rewards</button>
-        </div>
-      </section>
-
-      <section class="stats-grid reveal-4">
-        <article class="card stat-card">
-          <p>Money Saved</p>
-          <h3 id="moneySaved">$0.00</h3>
-        </article>
-        <article class="card stat-card">
-          <p>Cigs/Puffs Avoided</p>
-          <h3 id="cigsAvoided">0</h3>
-        </article>
-        <article class="card stat-card">
-          <p>Cravings Resisted</p>
-          <h3 id="cravingsResisted">0</h3>
-        </article>
-        <article class="card stat-card">
-          <p>Quit Shields</p>
-          <h3 id="shieldCount">0</h3>
-        </article>
-        <article class="card stat-card">
-          <p>Support Invested</p>
-          <h3 id="nrtSpent">$0.00</h3>
-        </article>
-        <article class="card stat-card">
-          <p>Estimated Nicotine Reduction</p>
-          <h3 id="nicotineReduction">NRT not logged</h3>
-        </article>
-      </section>
-
-      <section class="card reveal-5">
-        <div class="section-head">
-          <h2>Closest Reward</h2>
+          <h3>Next milestone</h3>
           <span id="nextUnlockEta" class="pill">Soon</span>
         </div>
         <p id="nextUnlockTitle" class="next-title">Complete setup to begin</p>
         <p id="nextUnlockDesc" class="subtle">Your shortest path to momentum appears here.</p>
+        <button id="viewRewardsBtn" class="secondary-btn">View milestones</button>
       </section>
 
-      <section class="card reveal-5">
+      <section class="progress-section">
         <div class="section-head">
-          <h2>Daily Quests</h2>
+          <h3>Daily quests</h3>
           <span id="questCount" class="pill">0/3</span>
         </div>
         <ul id="questList" class="quest-list"></ul>
       </section>
+        </div>
+      </details>
     </section>
 
 	    <section id="cravingTab" class="tab-pane">
@@ -263,7 +241,7 @@
                 <p class="nrt-prod-title">Quick Apply Saved Patches</p>
                 <div id="quickApplyCustomPatchList" class="patch-strip"></div>
                 <div class="quick-patch-grid">
-                  <button id="quickLogPatch24" class="primary-btn">Apply Built-in Patch 24h</button>
+                  <button id="quickLogPatch24" class="secondary-btn">Apply Built-in Patch 24h</button>
                   <button id="quickLogPatch16" class="secondary-btn">Apply Built-in Patch 16h</button>
                 </div>
                 <p id="quickPatchInfo" class="subtle"></p>
@@ -274,13 +252,16 @@
                 <h2>Nicotine trend</h2>
               </div>
               <p id="nrtQuickSummary" class="subtle"></p>
-              <p id="nrtConfigNote" class="subtle"></p>
               <div class="nrt-plan-wrap nrt-trend-priority">
                 <p id="nicotineEmptyState" class="chart-empty-state" hidden>No nicotine trend yet. Add your first entry using the nicotine replacement tools above.</p>
                 <div id="nicotineChartWrap" class="trend-canvas-wrap" tabindex="0" role="region" aria-label="Daily nicotine chart. Scroll horizontally for more dates.">
                   <canvas id="nicotineTrendChart" height="220" role="img" aria-label="Estimated daily nicotine in milligrams" aria-describedby="nicotineTrendSummary">Daily nicotine values are summarized below.</canvas>
                 </div>
-                <p id="nicotineTrendSummary" class="subtle"></p>
+                <details class="chart-explanation">
+                  <summary>About these estimates</summary>
+                  <p id="nrtConfigNote" class="subtle"></p>
+                  <p id="nicotineTrendSummary" class="subtle"></p>
+                </details>
                 <details class="chart-data-details">
                   <summary>View daily values</summary>
                   <div class="data-table-wrap">
@@ -419,7 +400,7 @@
         <div class="sheet-card">
           <div class="section-head sheet-header">
             <h2 id="slipSheetTitle">Log Smoking</h2>
-            <button id="closeSlip" class="chip-btn">Done</button>
+            <button id="closeSlip" class="chip-btn">Cancel</button>
           </div>
           <div id="slipEntryFields">
             <p class="subtle">Record what happened without losing your original quit date. Your current smoke-free streak will restart from the time you enter.</p>
@@ -464,7 +445,7 @@
 	      <div class="sheet-card">
 	        <div class="section-head sheet-header">
 	          <h2 id="nrtSheetTitle">Custom Patch Profiles</h2>
-	          <button id="closeNRT" class="chip-btn">Done</button>
+	          <button id="closeNRT" class="chip-btn">Close</button>
 	        </div>
 	        <p class="subtle">Save the details from your patch packaging, then apply or log it by name. Editing a profile changes future entries only.</p>
 	        <label>Profile name
@@ -498,7 +479,7 @@
 	      <div class="sheet-card">
 	        <div class="section-head sheet-header">
 	          <h2 id="nrtLogSheetTitle">Log NRT</h2>
-	          <button id="closeNRTLog" class="chip-btn">Done</button>
+	          <button id="closeNRTLog" class="chip-btn">Cancel</button>
 	        </div>
 	        <p class="subtle">Log nicotine replacement now or at an earlier time. Log one patch at a time.</p>
 	        <div class="nrt-prod nrt-entry-fields">
@@ -532,14 +513,36 @@
 	      <div class="sheet-card history-sheet-card">
 	        <div class="section-head sheet-header">
 	          <h2 id="nrtHistorySheetTitle">NRT History</h2>
-	          <button id="closeNRTHistory" class="chip-btn">Done</button>
+	          <button id="closeNRTHistory" class="chip-btn">Close</button>
 	        </div>
-	        <p class="subtle">Review patch start, removal and wear time. Remove an active patch or delete an incorrect entry here.</p>
+	        <p class="subtle">Review your entries, correct patch times or record when you took a patch off.</p>
 	        <button id="undoLastNRTLog" class="secondary-btn">Undo last log</button>
 	        <div id="nrtLogList" class="timeline"></div>
 	        <button id="loadMoreNRTHistory" class="secondary-btn" type="button" hidden>Show older entries</button>
 	      </div>
 	    </section>
+
+    <section id="patchTimeSheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="patchTimeTitle" aria-hidden="true">
+      <div id="closePatchTimeBackdrop" class="sheet-backdrop"></div>
+      <div class="sheet-card patch-time-card">
+        <div class="section-head sheet-header">
+          <h2 id="patchTimeTitle">Edit patch times</h2>
+          <button id="closePatchTime" class="chip-btn" type="button">Cancel</button>
+        </div>
+        <p class="subtle">Use the actual times you wore this patch. Its recorded strength stays the same.</p>
+        <label>Patch applied
+          <input id="patchStartEditInput" type="datetime-local" required aria-describedby="patchTimeFeedback" />
+        </label>
+        <label>Patch removed (optional)
+          <input id="patchEndEditInput" type="datetime-local" aria-describedby="patchRemovalHelp patchTimeFeedback" />
+        </label>
+        <button id="patchEndNow" class="secondary-btn" type="button">Set removal to now</button>
+        <p id="patchRemovalHelp" class="subtle">Leave removal blank if you are still wearing it.</p>
+        <p id="patchWearPreview" class="wear-preview" role="status" aria-live="polite"></p>
+        <p id="patchTimeFeedback" class="feedback" role="alert"></p>
+        <div class="sheet-actions"><button id="savePatchTimes" class="primary-btn" type="button">Save patch times</button></div>
+      </div>
+    </section>
 
     <section id="milestoneModal" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="milestoneModalTitle" aria-hidden="true">
       <div class="sheet-backdrop"></div>
@@ -562,7 +565,6 @@
     <section id="levelUpModal" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="levelUpTitle" aria-hidden="true">
       <div class="sheet-backdrop"></div>
       <div class="sheet-card levelup-sheet">
-        <p class="small-label">Celebration</p>
         <h2 id="levelUpTitle">Milestone Unlocked</h2>
         <p id="levelUpMilestone" class="subtle"></p>
         <p id="levelUpText" class="levelup-number">Level 2</p>
@@ -585,6 +587,6 @@
     </nav>
   </main>
 
-  <script src="app.js?v=20261209-iphone-ux-v6"></script>
+  <script src="app.js?v=20261210-iphone-ux-v10"></script>
 </body>
 </html>
