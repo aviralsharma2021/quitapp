@@ -65,7 +65,7 @@ const QUEST_BANK = [
 const HEALTH_MILESTONES = [
   { id: "h20m", type: "health", hours: 20 / 60, title: "Heart Whisperer", desc: "Heart rate starts dropping toward normal.", xp: 50 },
   { id: "h8h", type: "health", hours: 8, title: "Oxygen Rising", desc: "Carbon monoxide starts dropping.", xp: 90 },
-  { id: "h24h", type: "health", hours: 24, title: "Nicotine Clear", desc: "Nicotine blood level reaches near zero.", xp: 120 },
+  { id: "h24h", type: "health", hours: 24, title: "Smoke-Free Day", desc: "A full day without smoking. Nicotine replacement can still deliver nicotine.", xp: 120 },
   { id: "h48h", type: "health", hours: 48, title: "Taste Awakening", desc: "Taste and smell keep recovering.", xp: 150 },
   { id: "h72h", type: "health", hours: 72, title: "Peak Survivor", desc: "You pushed through the toughest withdrawal zone.", xp: 200 },
   { id: "h168h", type: "health", hours: 168, title: "Week One Rewire", desc: "The first week is a key relapse-risk window. You cleared it.", xp: 240 },
@@ -347,6 +347,7 @@ const el = {
   levelRing: document.getElementById("levelRing"),
   levelValue: document.getElementById("levelValue"),
   timeClean: document.getElementById("timeClean"),
+  lastSmokeTimer: document.getElementById("lastSmokeTimer"),
   xpText: document.getElementById("xpText"),
   trustScore: document.getElementById("trustScore"),
   heroMood: document.getElementById("heroMood"),
@@ -384,6 +385,10 @@ const el = {
   nrtLogSheet: document.getElementById("nrtLogSheet"),
   nrtHistorySheet: document.getElementById("nrtHistorySheet"),
   quitDateInput: document.getElementById("quitDateInput"),
+  lastSmokeAtInput: document.getElementById("lastSmokeAtInput"),
+  backupExport: document.getElementById("backupExport"),
+  backupImport: document.getElementById("backupImport"),
+  backupFileInput: document.getElementById("backupFileInput"),
   productTypeInput: document.getElementById("productTypeInput"),
   currencyInput: document.getElementById("currencyInput"),
   dailyInput: document.getElementById("dailyInput"),
@@ -902,6 +907,8 @@ function getCurrentNicotineEquivalentMg(dayKey = getTodayKey()) {
 }
 
 function getNicotineReductionPct() {
+  // Missing NRT records are unknown, not evidence that nicotine has cleared.
+  if (!(state.nrtLogs || []).some(log => getLogDayKey(log) === getTodayKey())) return null;
   const baseline = getBaselineNicotineMg();
   if (baseline <= 0) return 0;
   const current = getCurrentNicotineEquivalentMg();
@@ -1240,12 +1247,12 @@ function revertLatestClaimedMilestone() {
 }
 
 function getNicotineMilestones() {
+  if (!(state.nrtLogs || []).some(log => getLogDayKey(log) === getTodayKey())) return [];
   const current = getCurrentNicotineEquivalentMg();
   const baseline = Math.max(1, getBaselineNicotineMg());
 
-  if (current <= 0.05) {
-    return ABSTINENCE_NICOTINE_MILESTONES;
-  }
+  // No current product logs cannot establish complete nicotine abstinence.
+  if (current <= 0.05) return [];
 
   const reductionTargets = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
   return reductionTargets.map((pct, idx) => {
@@ -1282,7 +1289,7 @@ function getAllMilestones() {
 }
 
 function isMilestoneUnlocked(m) {
-  const hours = getElapsedHours();
+  const hours = m.type === "health" ? getSmokeFreeElapsedHours() : getElapsedHours();
   const money = getMoneySaved();
   const resisted = state.cravingsResisted;
   const currentNicotine = getCurrentNicotineEquivalentMg();
@@ -1300,7 +1307,7 @@ function isMilestoneUnlocked(m) {
 }
 
 function milestoneEtaLabel(m) {
-  const hours = getElapsedHours();
+  const hours = m.type === "health" ? getSmokeFreeElapsedHours() : getElapsedHours();
   const money = getMoneySaved();
   const currentNicotine = getCurrentNicotineEquivalentMg();
   const hoursUntilQuit = getHoursUntilQuit();
@@ -1580,6 +1587,9 @@ function wireWelcomeGate() {
 }
 
 function wireProfileSheet() {
+  if (el.backupExport) el.backupExport.addEventListener("click", exportQuitBackup);
+  if (el.backupImport && el.backupFileInput) el.backupImport.addEventListener("click", () => el.backupFileInput.click());
+  if (el.backupFileInput) el.backupFileInput.addEventListener("change", importQuitBackup);
   document.getElementById("openProfile").addEventListener("click", openProfileSheet);
   document.getElementById("closeProfile").addEventListener("click", closeProfileSheet);
   document.getElementById("closeProfileBackdrop").addEventListener("click", closeProfileSheet);
@@ -1588,6 +1598,46 @@ function wireProfileSheet() {
   if (el.dailyInput) el.dailyInput.addEventListener("input", renderBaselineEstimatePreview);
   if (el.productTypeInput) el.productTypeInput.addEventListener("change", renderBaselineEstimatePreview);
   if (el.cigaretteStrengthInput) el.cigaretteStrengthInput.addEventListener("change", renderBaselineEstimatePreview);
+}
+
+function exportQuitBackup() {
+  const payload = { format: "quitquest-backup", version: 1, exportedAt: new Date().toISOString(), state: { ...state } };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `quitquest-backup-${getTodayKey()}.json`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  showFeedback("Backup downloaded. Store this file privately.");
+}
+
+async function importQuitBackup(event) {
+  const input = event.target;
+  const file = input?.files?.[0];
+  if (!file) return;
+  try {
+    if (file.size > 2 * 1024 * 1024) throw new Error("Backup is too large.");
+    const payload = JSON.parse(await file.text());
+    if (payload?.format !== "quitquest-backup" || payload.version !== 1 || !payload.state || typeof payload.state !== "object" || Array.isArray(payload.state)) {
+      throw new Error("Invalid QuitQuest backup format.");
+    }
+    if (payload.state.profileCompleted && !Number.isFinite(new Date(payload.state.quitDate).getTime())) throw new Error("Invalid quit date.");
+    if (payload.state.lastSmokeAt && !Number.isFinite(new Date(payload.state.lastSmokeAt).getTime())) throw new Error("Invalid last cigarette date.");
+    if (!window.confirm("Import and replace your progress on this device? Export the current progress first if you want to keep a copy.")) return;
+    const restored = {};
+    Object.keys(DEFAULT_STATE).forEach(key => {
+      if (Object.prototype.hasOwnProperty.call(payload.state, key)) restored[key] = payload.state[key];
+    });
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(restored));
+    window.location.reload();
+  } catch (error) {
+    showFeedback(`Import failed: ${error.message}`);
+  } finally {
+    if (input) input.value = "";
+  }
 }
 
 function openProfileSheet() {
@@ -1724,6 +1774,7 @@ function hydrateWelcomeForm() {
 
 function hydrateProfileForm() {
   el.quitDateInput.value = toDatetimeLocal(state.quitDate);
+  if (el.lastSmokeAtInput) el.lastSmokeAtInput.value = toDatetimeLocal(state.lastSmokeAt);
   el.productTypeInput.value = state.productType;
   el.currencyInput.value = state.currency || "USD";
   el.dailyInput.value = Number(state.dailyConsumption || 0) > 0 ? String(state.dailyConsumption) : "";
@@ -1822,6 +1873,17 @@ function saveProfileForm() {
     return;
   }
 
+  const rawLastSmoke = el.lastSmokeAtInput?.value?.trim() || "";
+  const lastSmoke = rawLastSmoke ? new Date(rawLastSmoke) : null;
+  if (lastSmoke && (!Number.isFinite(lastSmoke.getTime()) || lastSmoke.getTime() > Date.now())) {
+    showFeedback("Enter a valid past last-cigarette time.");
+    return;
+  }
+  if (lastSmoke && lastSmoke.getTime() < maybeQuitDate.getTime()) {
+    showFeedback("For a post-quit slip, last cigarette must be after your original quit date.");
+    return;
+  }
+  state.lastSmokeAt = lastSmoke ? lastSmoke.toISOString() : "";
   state.quitDate = maybeQuitDate.toISOString();
   if (!state.streakStartAt) state.streakStartAt = state.quitDate;
   state.profileCompleted = true;
@@ -1897,6 +1959,7 @@ function promptResetMode() {
 }
 
 function clearProgressForFreshRun() {
+  state.lastSmokeAt = "";
   state.activeXP = 0;
   state.cravingsResisted = 0;
   state.streakShields = 1;
@@ -3511,6 +3574,11 @@ function renderAll() {
   const levelData = getLevelData(totalXP);
 
   el.levelValue.textContent = String(levelData.level);
+  if (el.lastSmokeTimer) {
+    el.lastSmokeTimer.textContent = Number.isFinite(getSmokeFreeStartMs())
+      ? formatDuration(getSmokeFreeElapsedMs())
+      : "Add last cigarette in Profile";
+  }
   el.levelRing.style.setProperty("--progress", String(levelData.progress));
   if (quitMs > nowMs) {
     el.timeClean.textContent = `T-${formatDuration(quitMs - nowMs)}`;
@@ -3525,7 +3593,8 @@ function renderAll() {
   el.nrtSpent.textContent = formatMoney(getNRTSpent());
   if (el.netSavings) el.netSavings.textContent = formatMoney(getMoneySaved() - getNRTSpent());
   if (el.nicotineToday) el.nicotineToday.textContent = `${getCurrentNicotineMg().toFixed(1)} mg`;
-  el.nicotineReduction.textContent = `${Math.round(getNicotineReductionPct())}%`;
+  const reduction = getNicotineReductionPct();
+  el.nicotineReduction.textContent = reduction == null ? "Not logged" : `~${Math.round(reduction)}%`;
   if (el.nrtQuickSummary) {
     const dayTotals = getNRTLogTotalsForDay();
     const todayLogCount = (state.nrtLogs || []).filter((log) => getLogDayKey(log) === getTodayKey()).length;
@@ -3552,7 +3621,10 @@ function renderAll() {
       configText = `${getNRTProductLabel(product)} config: ${cfg.mgPerUnit} mg/unit.`;
     }
 
-    el.nrtConfigNote.textContent = `Today from logs: ${getCurrentNicotineMg().toFixed(1)} mg raw (${effective.toFixed(1)} mg effective). Baseline from smoking/vaping: ${baseline.toFixed(1)} mg/day. ${configText}`;
+    const hasNRT = (state.nrtLogs || []).some(log => getLogDayKey(log) === getTodayKey());
+    el.nrtConfigNote.textContent = hasNRT
+      ? `Logged NRT label strength: ${getCurrentNicotineMg().toFixed(1)} mg. Estimated daily nicotine comparison: ~${effective.toFixed(1)} mg (not a blood-level measurement). Smoking baseline estimate: ${baseline.toFixed(1)} mg/day. ${configText}`
+      : "No NRT use logged today: nicotine exposure unknown, not zero. Add your patch or other NRT log.";
   }
   el.cigsAvoided.textContent = Math.floor(getCigsAvoided()).toLocaleString();
   el.cravingsResisted.textContent = state.cravingsResisted.toLocaleString();
