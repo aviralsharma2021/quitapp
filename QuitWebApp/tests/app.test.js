@@ -98,6 +98,10 @@ function loadApp() {
       getNicotineMilestones,
       updateDailyNicotineHistory,
       validateBackupPayload,
+      reviewSlipLogEntry,
+      confirmSlipLogEntry,
+      undoLastSlip,
+      setElementValue(id, value) { document.getElementById(id).value = value; },
       setState(next) { state = { ...JSON.parse(JSON.stringify(DEFAULT_STATE)), ...next }; },
       getState() { return JSON.parse(JSON.stringify(state)); }
     };
@@ -201,6 +205,42 @@ test("adds retrospective smoking count to that day's nicotine estimate", () => {
   assert.equal(api.getState().dailyNicotineHistory["2026-12-08"], 2.2);
 });
 
+test("reviews a smoking entry before committing and can undo the full change", () => {
+  const api = loadApp();
+  const quitDate = new Date(Date.now() - 6 * 3600000).toISOString();
+  const smokedAt = new Date(Date.now() - 30 * 60000);
+  const localValue = [
+    smokedAt.getFullYear(),
+    String(smokedAt.getMonth() + 1).padStart(2, "0"),
+    String(smokedAt.getDate()).padStart(2, "0")
+  ].join("-") + `T${String(smokedAt.getHours()).padStart(2, "0")}:${String(smokedAt.getMinutes()).padStart(2, "0")}`;
+  api.setState({ quitDate, profileCompleted: true, activeXP: 20, streakShields: 1 });
+  api.setElementValue("slipDateTimeInput", localValue);
+  api.setElementValue("slipCountInput", "2");
+
+  const reviewed = api.reviewSlipLogEntry();
+  assert.equal(reviewed.count, 2);
+  assert.equal(api.getState().smokeEvents.length, 0);
+
+  api.confirmSlipLogEntry();
+  assert.equal(api.getState().smokeEvents.length, 1);
+  assert.equal(api.getState().smokeLogByDay[localDayKeyForTest(smokedAt)], 2);
+  assert.equal(api.getState().streakShields, 0);
+
+  assert.equal(api.undoLastSlip(), true);
+  assert.equal(api.getState().smokeEvents.length, 0);
+  assert.equal(api.getState().streakShields, 1);
+  assert.equal(api.getState().activeXP, 20);
+});
+
+function localDayKeyForTest(date) {
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getDate()).padStart(2, "0")
+  ].join("-");
+}
+
 test("backup validation restores known fields and rejects inconsistent dates", () => {
   const api = loadApp();
   const quitDate = "2026-12-08T05:15:00.000Z";
@@ -234,17 +274,23 @@ test("backup validation restores known fields and rejects inconsistent dates", (
   }, new Date("2026-12-09T12:00:00.000Z").getTime()), /Invalid smoking event date/);
 });
 
-test("the interface exposes retrospective smoking, patch intervals, and backup controls", () => {
+test("the interface exposes hardened mobile smoking, patch, and backup controls", () => {
   const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
   const css = fs.readFileSync(path.join(__dirname, "..", "styles.css"), "utf8");
   for (const id of [
     "lastSmokeTimer", "lastSmokeAtInput", "backupExport", "backupImport", "backupFileInput",
-    "slipSheet", "slipDateTimeInput", "slipCountInput", "saveSlipLog",
-    "nrtPatchEndDateTimeInput", "nrtPatchEndUseNowBtn", "activePatchList"
+    "appStatus", "appStatusAction", "slipSheet", "slipDateTimeInput", "slipCountInput", "saveSlipLog",
+    "slipReview", "confirmSlipLog", "startSlipRescue", "storageHealth", "lastBackupStatus",
+    "nrtPatchEndDateTimeInput", "nrtPatchEndUseNowBtn", "activePatchList", "supportTools"
   ]) {
     assert.match(html, new RegExp(`id=["']${id}["']`));
   }
   assert.match(html, /Estimated Nicotine Reduction/);
-  assert.match(html, /app\.js\?v=20261209-wear-intervals-v3/);
+  assert.match(html, /role="dialog" aria-modal="true"/);
+  assert.match(html, /app\.js\?v=20261209-iphone-ux-v4/);
+  assert.match(html, /styles\.css\?v=20261209-iphone-ux-v4/);
   assert.match(css, /\.welcome-gate\[hidden\]\s*\{\s*display:\s*none;/);
+  assert.match(css, /\.welcome-form-card\[hidden\]\s*\{\s*display:\s*none;/);
+  assert.match(css, /@media \(pointer: coarse\)/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
 });

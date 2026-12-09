@@ -3,12 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#f4f7f8" />
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f4f7f8" />
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#07131f" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="QuitQuest" />
   <title>QuitQuest - Smoke & Vape Quit Game</title>
-  <link rel="stylesheet" href="styles.css?v=20260406-onboarding-gate" />
+  <link rel="stylesheet" href="styles.css?v=20261209-iphone-ux-v4" />
 </head>
 <body>
   <div class="ambient">
@@ -22,7 +23,7 @@
       <section class="card welcome-hero-card">
         <p class="kicker">QuitQuest</p>
         <h1>Start With A Real Quit</h1>
-        <p class="subtle">No fake timers and no assumed quit date. Choose how you want to begin, then answer the same setup questions from Profile.</p>
+        <p class="subtle">Use your actual quit date so the timer and milestones begin from the right moment.</p>
       </section>
 
       <section class="card welcome-choice-card">
@@ -81,6 +82,7 @@
           </select>
         </label>
         <p id="welcomeBaselineEstimateText" class="subtle">Estimated baseline nicotine: 0 mg/day</p>
+        <p id="welcomeFeedback" class="feedback" role="alert" aria-live="assertive"></p>
         <button id="welcomeStartBtn" class="primary-btn">Start My Quit</button>
       </section>
     </section>
@@ -92,6 +94,11 @@
       </div>
       <button id="openProfile" class="chip-btn">Profile</button>
     </header>
+
+    <div id="appStatus" class="app-status" role="status" aria-live="polite" aria-atomic="true" hidden>
+      <span id="appStatusText"></span>
+      <button id="appStatusAction" class="status-action" type="button" hidden></button>
+    </div>
 
     <section id="homeTab" class="tab-pane active">
       <section class="hero card reveal-2">
@@ -191,63 +198,25 @@
           <button id="startRescue" class="primary-btn">Start Rescue</button>
         </div>
 
-        <div class="trigger-grid">
-          <button class="chip trigger" data-trigger="Stress">Stress</button>
-          <button class="chip trigger" data-trigger="Boredom">Boredom</button>
-          <button class="chip trigger" data-trigger="After meal">After meal</button>
-          <button class="chip trigger" data-trigger="Coffee">Coffee</button>
-          <button class="chip trigger" data-trigger="Work break">Work break</button>
-          <button class="chip trigger" data-trigger="Social">Social</button>
-        </div>
-
-        <p id="selectedTrigger" class="subtle">Trigger: not set</p>
+        <details class="trigger-tools">
+          <summary>What triggered this craving? <span>Optional</span></summary>
+          <div class="trigger-grid">
+            <button class="chip trigger" data-trigger="Stress" aria-pressed="false">Stress</button>
+            <button class="chip trigger" data-trigger="Boredom" aria-pressed="false">Boredom</button>
+            <button class="chip trigger" data-trigger="After meal" aria-pressed="false">After meal</button>
+            <button class="chip trigger" data-trigger="Coffee" aria-pressed="false">Coffee</button>
+            <button class="chip trigger" data-trigger="Work break" aria-pressed="false">Work break</button>
+            <button class="chip trigger" data-trigger="Social" aria-pressed="false">Social</button>
+          </div>
+          <p id="selectedTrigger" class="subtle">Trigger: not set</p>
+        </details>
 
         <div class="rescue-actions">
           <button id="logResisted" class="secondary-btn">Log "I resisted" (+XP)</button>
           <button id="logSlip" class="danger-btn">Log smoking</button>
         </div>
 
-	        <p id="rescueFeedback" class="feedback"></p>
-	      </section>
-
-	      <section class="card nrt-trend-card">
-	        <div class="section-head">
-	          <h2>Nicotine Trend</h2>
-	          <span class="pill">Swipe</span>
-	        </div>
-	        <p class="subtle">See the taper direction first, then act. Daily nicotine mg comes from your logs and plan.</p>
-	        <p id="nrtQuickSummary" class="subtle"></p>
-	        <p id="nrtConfigNote" class="subtle"></p>
-	        <div class="nrt-plan-wrap nrt-trend-priority">
-	          <div class="trend-canvas-wrap">
-	            <canvas id="nicotineTrendChart" height="220"></canvas>
-	          </div>
-	          <p id="nicotineTrendSummary" class="subtle"></p>
-	        </div>
-	      </section>
-
-	      <section class="card">
-	        <div class="section-head">
-	          <h2>NRT Logbook</h2>
-	          <span class="pill">Compact</span>
-	        </div>
-	        <p class="subtle">Quick-apply saved patches here. Open sheets only when you want to log, review, or edit history.</p>
-	        <div id="activePatchList" class="active-patch-list"></div>
-	        <div class="quick-patch-grid nrt-card-actions">
-	          <button id="openNRTLogSheet" class="primary-btn">Log NRT</button>
-	          <button id="openNRTHistorySheet" class="secondary-btn">History</button>
-	          <button id="openNRTSheet" class="secondary-btn">Patch Profiles</button>
-	        </div>
-
-	        <div class="quick-patch-wrap">
-	          <p class="nrt-prod-title">Quick Apply Saved Patches</p>
-	          <div id="quickApplyCustomPatchList" class="patch-strip"></div>
-	          <div class="quick-patch-grid">
-	            <button id="quickLogPatch24" class="primary-btn">Apply Built-in Patch 24h</button>
-	            <button id="quickLogPatch16" class="secondary-btn">Apply Built-in Patch 16h</button>
-	          </div>
-	          <p id="quickPatchInfo" class="subtle"></p>
-	        </div>
+	        <p id="rescueFeedback" class="feedback" role="status" aria-live="polite"></p>
 	      </section>
 
         <section class="card coach-card">
@@ -256,9 +225,57 @@
             <span id="triggerCoachPill" class="pill">Ready</span>
           </div>
           <p id="triggerCoachTitle" class="next-title">Protect the next 10 minutes, not forever.</p>
-          <p id="triggerCoachCopy" class="subtle">Pick the trigger that matches this moment and the app will give you a short, specific response plan.</p>
+          <p id="triggerCoachCopy" class="subtle">Start the rescue first. If naming the trigger helps, open the optional choices above.</p>
           <div id="triggerCoachSteps" class="coach-steps"></div>
         </section>
+
+        <details id="supportTools" class="support-tools">
+          <summary>
+            <span>Nicotine &amp; patch tools</span>
+            <span class="summary-hint">Logs, trends and history</span>
+          </summary>
+          <div class="support-tools-body">
+            <section class="card nrt-trend-card">
+              <div class="section-head">
+                <h2>Nicotine Trend</h2>
+                <span class="pill">Scroll chart</span>
+              </div>
+              <p class="subtle">Review your estimated daily nicotine and taper direction.</p>
+              <p id="nrtQuickSummary" class="subtle"></p>
+              <p id="nrtConfigNote" class="subtle"></p>
+              <div class="nrt-plan-wrap nrt-trend-priority">
+                <div class="trend-canvas-wrap">
+                  <canvas id="nicotineTrendChart" height="220"></canvas>
+                </div>
+                <p id="nicotineTrendSummary" class="subtle"></p>
+              </div>
+            </section>
+
+            <section class="card">
+              <div class="section-head">
+                <h2>NRT Logbook</h2>
+                <span class="pill">Support</span>
+              </div>
+              <p class="subtle">Log current or past NRT use, remove an active patch, or review history.</p>
+              <div id="activePatchList" class="active-patch-list"></div>
+              <div class="quick-patch-grid nrt-card-actions">
+                <button id="openNRTLogSheet" class="primary-btn">Log NRT</button>
+                <button id="openNRTHistorySheet" class="secondary-btn">History</button>
+                <button id="openNRTSheet" class="secondary-btn">Patch Profiles</button>
+              </div>
+
+              <div class="quick-patch-wrap">
+                <p class="nrt-prod-title">Quick Apply Saved Patches</p>
+                <div id="quickApplyCustomPatchList" class="patch-strip"></div>
+                <div class="quick-patch-grid">
+                  <button id="quickLogPatch24" class="primary-btn">Apply Built-in Patch 24h</button>
+                  <button id="quickLogPatch16" class="secondary-btn">Apply Built-in Patch 16h</button>
+                </div>
+                <p id="quickPatchInfo" class="subtle"></p>
+              </div>
+            </section>
+          </div>
+        </details>
 	    </section>
 
     <section id="milestonesTab" class="tab-pane">
@@ -307,11 +324,11 @@
       </section>
     </section>
 
-	    <section id="profileSheet" class="sheet hidden" aria-hidden="true">
+	    <section id="profileSheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="profileSheetTitle" aria-hidden="true">
       <div class="sheet-backdrop" id="closeProfileBackdrop"></div>
       <div class="sheet-card">
-        <div class="section-head">
-          <h2>Profile Setup</h2>
+        <div class="section-head sheet-header">
+          <h2 id="profileSheetTitle">Profile Setup</h2>
           <button id="closeProfile" class="chip-btn">Done</button>
         </div>
         <label>Original quit date/time (preserved after slips)
@@ -357,10 +374,15 @@
         </label>
         <p id="baselineEstimateText" class="subtle">Estimated baseline nicotine: 0 mg/day</p>
         <p class="subtle">Configure and log NRT in the Crave tab.</p>
+        <p id="profileFeedback" class="feedback" role="alert" aria-live="assertive"></p>
         <button id="saveProfile" class="primary-btn">Save Profile</button>
         <section class="backup-panel" aria-labelledby="backupTitle">
           <h3 id="backupTitle">Local progress backup</h3>
           <p class="subtle">Progress stays in this browser. Export a private JSON backup before changing phones, clearing site data, or restoring another backup.</p>
+          <div class="storage-health" aria-live="polite">
+            <span id="storageHealth">Checking browser storage…</span>
+            <span id="lastBackupStatus">No backup exported yet.</span>
+          </div>
           <div class="rescue-actions">
             <button id="backupExport" class="secondary-btn" type="button">Export backup</button>
             <button id="backupImport" class="secondary-btn" type="button">Restore backup</button>
@@ -371,30 +393,54 @@
       </div>
 	    </section>
 
-      <section id="slipSheet" class="sheet hidden" aria-hidden="true">
+      <section id="slipSheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="slipSheetTitle" aria-hidden="true">
         <div class="sheet-backdrop" id="closeSlipBackdrop"></div>
         <div class="sheet-card">
-          <div class="section-head">
-            <h2>Log Smoking</h2>
+          <div class="section-head sheet-header">
+            <h2 id="slipSheetTitle">Log Smoking</h2>
             <button id="closeSlip" class="chip-btn">Done</button>
           </div>
-          <p class="subtle">Enter what actually happened. A past entry updates that local day, while the smoke-free timer always uses your latest recorded smoking time.</p>
-          <label>When did you smoke?
-            <input id="slipDateTimeInput" type="datetime-local" />
-          </label>
-          <button id="slipUseNowBtn" class="secondary-btn" type="button">Use Current Time</button>
-          <label>How many cigarettes or smoking sessions?
-            <input id="slipCountInput" type="number" min="1" max="200" step="1" value="1" />
-          </label>
-          <button id="saveSlipLog" class="danger-btn" type="button">Save Smoking Entry</button>
+          <div id="slipEntryFields">
+            <p class="subtle">Record what happened without losing your original quit date. Your current smoke-free streak will restart from the time you enter.</p>
+            <label>When did you smoke?
+              <input id="slipDateTimeInput" type="datetime-local" />
+            </label>
+            <button id="slipUseNowBtn" class="secondary-btn" type="button">Use Current Time</button>
+            <label>How many cigarettes or smoking sessions?
+              <input id="slipCountInput" type="number" min="1" max="200" step="1" value="1" />
+            </label>
+            <p id="slipFeedback" class="feedback" role="alert" aria-live="assertive"></p>
+            <div class="sheet-actions">
+              <button id="saveSlipLog" class="primary-btn" type="button">Review Entry</button>
+            </div>
+          </div>
+          <div id="slipReview" class="slip-review" hidden>
+            <h3>Check this entry</h3>
+            <p class="subtle">This will update the selected day, nicotine estimate and current smoke-free streak. Your original quit date stays unchanged.</p>
+            <dl>
+              <div><dt>When</dt><dd id="slipReviewWhen"></dd></div>
+              <div><dt>Amount</dt><dd id="slipReviewCount"></dd></div>
+            </dl>
+            <div class="sheet-actions split-actions">
+              <button id="editSlipLog" class="secondary-btn" type="button">Edit</button>
+              <button id="confirmSlipLog" class="danger-btn" type="button">Log This Entry</button>
+            </div>
+          </div>
+          <div id="slipRecovery" class="slip-recovery" hidden>
+            <h3>Your quit is still yours.</h3>
+            <p class="subtle">The entry is saved and your original quit date is protected. Focus on the next ten minutes.</p>
+            <div class="sheet-actions">
+              <button id="startSlipRescue" class="primary-btn" type="button">Start a 90-Second Reset</button>
+            </div>
+          </div>
         </div>
       </section>
 
-	    <section id="nrtSheet" class="sheet hidden" aria-hidden="true">
+	    <section id="nrtSheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="nrtSheetTitle" aria-hidden="true">
 	      <div class="sheet-backdrop" id="closeNRTBackdrop"></div>
 	      <div class="sheet-card">
-	        <div class="section-head">
-	          <h2>Custom Patch Profiles</h2>
+	        <div class="section-head sheet-header">
+	          <h2 id="nrtSheetTitle">Custom Patch Profiles</h2>
 	          <button id="closeNRT" class="chip-btn">Done</button>
 	        </div>
 	        <p class="subtle">Create named patch profiles once. You can quick-apply or historical-log by profile name from Crave.</p>
@@ -415,16 +461,18 @@
 	            <input id="customPatchBoxCostInput" type="number" min="0" max="500" step="0.01" />
 	          </label>
 	        </div>
-	        <button id="saveCustomPatch" class="primary-btn">Save Patch Profile</button>
+	        <div class="sheet-actions">
+	          <button id="saveCustomPatch" class="primary-btn">Save Patch Profile</button>
+	        </div>
 	        <div id="customPatchList" class="timeline"></div>
 	      </div>
 	    </section>
 
-	    <section id="nrtLogSheet" class="sheet hidden" aria-hidden="true">
+	    <section id="nrtLogSheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="nrtLogSheetTitle" aria-hidden="true">
 	      <div class="sheet-backdrop" id="closeNRTLogBackdrop"></div>
 	      <div class="sheet-card">
-	        <div class="section-head">
-	          <h2>Log NRT</h2>
+	        <div class="section-head sheet-header">
+	          <h2 id="nrtLogSheetTitle">Log NRT</h2>
 	          <button id="closeNRTLog" class="chip-btn">Done</button>
 	        </div>
 	        <p class="subtle">Use this for current or backdated entries. Patch entries stay one patch per log to avoid accidental multi-apply mistakes.</p>
@@ -447,17 +495,19 @@
 	            <button id="nrtPatchEndUseNowBtn" class="secondary-btn" type="button">Use Current Time as Removal</button>
 	            <p class="subtle">Leave blank if the patch is still on. You can remove it later from the active patch card or History.</p>
 	          </div>
-	          <button id="nrtHistoryLogBtn" class="primary-btn">Log Entry</button>
-	          <button id="undoLastNRTLog" class="secondary-btn">Undo Last NRT Log</button>
+	          <div class="sheet-actions split-actions">
+	            <button id="undoLastNRTLog" class="secondary-btn">Undo Last Log</button>
+	            <button id="nrtHistoryLogBtn" class="primary-btn">Log Entry</button>
+	          </div>
 	        </div>
 	      </div>
 	    </section>
 
-	    <section id="nrtHistorySheet" class="sheet hidden" aria-hidden="true">
+	    <section id="nrtHistorySheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="nrtHistorySheetTitle" aria-hidden="true">
 	      <div class="sheet-backdrop" id="closeNRTHistoryBackdrop"></div>
 	      <div class="sheet-card history-sheet-card">
-	        <div class="section-head">
-	          <h2>NRT History</h2>
+	        <div class="section-head sheet-header">
+	          <h2 id="nrtHistorySheetTitle">NRT History</h2>
 	          <button id="closeNRTHistory" class="chip-btn">Done</button>
 	        </div>
 	        <p class="subtle">Patch entries show start, removal, wear time, and that day’s prorated nicotine estimate. Remove an active patch here or swipe left to delete an entry.</p>
@@ -465,7 +515,7 @@
 	      </div>
 	    </section>
 
-    <section id="milestoneModal" class="sheet hidden" aria-hidden="true">
+    <section id="milestoneModal" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="milestoneModalTitle" aria-hidden="true">
       <div class="sheet-backdrop"></div>
       <div class="sheet-card milestone-sheet">
         <p class="small-label">Milestone Ready</p>
@@ -481,7 +531,7 @@
       </div>
     </section>
 
-    <section id="levelUpModal" class="sheet hidden" aria-hidden="true">
+    <section id="levelUpModal" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="levelUpTitle" aria-hidden="true">
       <div class="sheet-backdrop"></div>
       <div class="sheet-card levelup-sheet">
         <p class="small-label">Celebration</p>
@@ -499,14 +549,14 @@
       </div>
     </section>
 
-    <nav class="bottom-nav">
-      <button class="nav-item active" data-tab="homeTab">Home</button>
+    <nav class="bottom-nav" aria-label="Primary">
+      <button class="nav-item active" data-tab="homeTab" aria-current="page">Home</button>
       <button class="nav-item" data-tab="cravingTab">Crave</button>
       <button class="nav-item" data-tab="milestonesTab">Milestones</button>
       <button class="nav-item" data-tab="researchTab">Research</button>
     </nav>
   </main>
 
-  <script src="app.js?v=20261209-wear-intervals-v3"></script>
+  <script src="app.js?v=20261209-iphone-ux-v4"></script>
 </body>
 </html>

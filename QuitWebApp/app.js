@@ -49,6 +49,7 @@ const DEFAULT_STATE = {
   milestoneStatus: {},
   milestoneClaimedAt: {},
   milestoneClaimedXP: {},
+  lastBackupAt: "",
   legacyNRTMigrationDone: false
 };
 
@@ -312,6 +313,9 @@ const TRIGGER_COACH_MAP = {
   }
 };
 
+let startupStorageIssue = "";
+let storageAvailable = true;
+let lastStorageErrorAt = 0;
 let state = loadState();
 let activeFilter = "all";
 let rescueInterval = null;
@@ -327,8 +331,21 @@ let lastNicotineTrendSignature = "";
 let lastNRTLogListSignature = "";
 let activeNRTLogSwipe = null;
 let onboardingMode = "";
+let pendingSlipEntry = null;
+let lastSlipUndoSnapshot = null;
+let slipUndoTimer = null;
+let slipCommitInProgress = false;
+let statusActionHandler = null;
+let statusDismissTimer = null;
+let activeDialogSheet = null;
+let activeDialogDismissible = true;
+let activeDialogReturnFocus = null;
+let pendingDialogReturnFocus = null;
 
 const el = {
+  appStatus: document.getElementById("appStatus"),
+  appStatusText: document.getElementById("appStatusText"),
+  appStatusAction: document.getElementById("appStatusAction"),
   welcomeGate: document.getElementById("welcomeGate"),
   welcomeModePill: document.getElementById("welcomeModePill"),
   welcomeFormCard: document.getElementById("welcomeFormCard"),
@@ -345,6 +362,7 @@ const el = {
   welcomeCigaretteStrengthInput: document.getElementById("welcomeCigaretteStrengthInput"),
   welcomeBaselineEstimateText: document.getElementById("welcomeBaselineEstimateText"),
   welcomeStartBtn: document.getElementById("welcomeStartBtn"),
+  welcomeFeedback: document.getElementById("welcomeFeedback"),
   levelRing: document.getElementById("levelRing"),
   levelValue: document.getElementById("levelValue"),
   timeClean: document.getElementById("timeClean"),
@@ -392,11 +410,22 @@ const el = {
   slipUseNowBtn: document.getElementById("slipUseNowBtn"),
   slipCountInput: document.getElementById("slipCountInput"),
   saveSlipLog: document.getElementById("saveSlipLog"),
+  slipEntryFields: document.getElementById("slipEntryFields"),
+  slipReview: document.getElementById("slipReview"),
+  slipReviewWhen: document.getElementById("slipReviewWhen"),
+  slipReviewCount: document.getElementById("slipReviewCount"),
+  editSlipLog: document.getElementById("editSlipLog"),
+  confirmSlipLog: document.getElementById("confirmSlipLog"),
+  slipRecovery: document.getElementById("slipRecovery"),
+  startSlipRescue: document.getElementById("startSlipRescue"),
+  slipFeedback: document.getElementById("slipFeedback"),
   quitDateInput: document.getElementById("quitDateInput"),
   lastSmokeAtInput: document.getElementById("lastSmokeAtInput"),
   backupExport: document.getElementById("backupExport"),
   backupImport: document.getElementById("backupImport"),
   backupFileInput: document.getElementById("backupFileInput"),
+  storageHealth: document.getElementById("storageHealth"),
+  lastBackupStatus: document.getElementById("lastBackupStatus"),
   productTypeInput: document.getElementById("productTypeInput"),
   currencyInput: document.getElementById("currencyInput"),
   dailyInput: document.getElementById("dailyInput"),
@@ -404,6 +433,7 @@ const el = {
   packSizeInput: document.getElementById("packSizeInput"),
   cigaretteStrengthInput: document.getElementById("cigaretteStrengthInput"),
   baselineEstimateText: document.getElementById("baselineEstimateText"),
+  profileFeedback: document.getElementById("profileFeedback"),
   resetProgress: document.getElementById("resetProgress"),
   customPatchNameInput: document.getElementById("customPatchNameInput"),
   nrtLogDateTimeLabel: document.getElementById("nrtLogDateTimeLabel"),
@@ -430,6 +460,7 @@ const el = {
   nrtConfigNote: document.getElementById("nrtConfigNote"),
   nrtLogList: document.getElementById("nrtLogList"),
   nrtQuickSummary: document.getElementById("nrtQuickSummary"),
+  supportTools: document.getElementById("supportTools"),
   planStartDateInput: document.getElementById("planStartDateInput"),
   planPhase1Mg: document.getElementById("planPhase1Mg"),
   planPhase1Days: document.getElementById("planPhase1Days"),
@@ -471,11 +502,16 @@ wireQuestActions();
 wireFilters();
 wireNRTConfigActions();
 wireMilestoneActions();
+wireGlobalStatus();
+wireDialogAccessibility();
+setupVisualViewport();
+wireSupportTools();
 
 hydrateProfileForm();
 hydrateWelcomeForm();
 hydrateNRTControls();
 hydrateNicotinePlanForm();
+renderStorageHealth();
 const startupWeeklySummaries = hasConfiguredProfile() ? runWeeklySmokingReviewIfDue() : [];
 if (hasConfiguredProfile()) {
   seedDailyQuests();
@@ -487,6 +523,9 @@ if (hasConfiguredProfile()) {
 if (startupWeeklySummaries.length) {
   window.alert(startupWeeklySummaries.join("\n"));
   showFeedback(startupWeeklySummaries[startupWeeklySummaries.length - 1]);
+}
+if (startupStorageIssue) {
+  showFeedback(startupStorageIssue, { persistent: true });
 }
 window.addEventListener("resize", () => {
   if (!hasConfiguredProfile()) return;
@@ -501,8 +540,9 @@ setInterval(() => {
 
 function loadState() {
   const defaultState = JSON.parse(JSON.stringify(DEFAULT_STATE));
+  let raw = "";
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return defaultState;
     const parsed = JSON.parse(raw);
     const merged = { ...defaultState, ...parsed };
@@ -536,13 +576,47 @@ function loadState() {
     migrateLegacyNRTCountsToLogs(parsed, merged);
     stripLegacyNRTFields(merged);
     return merged;
-  } catch {
+  } catch (error) {
+    storageAvailable = false;
+    startupStorageIssue = raw
+      ? "Your saved progress could not be read. The original browser data was left untouched; restore a recent backup before saving new changes."
+      : "Safari could not access browser storage. Progress may not persist until storage access is available.";
     return defaultState;
   }
 }
 
-function saveState() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+function saveState(options = {}) {
+  const reportError = options.reportError !== false;
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    storageAvailable = true;
+    renderStorageHealth();
+    return true;
+  } catch (error) {
+    storageAvailable = false;
+    renderStorageHealth();
+    const now = Date.now();
+    if (reportError && now - lastStorageErrorAt > 30000) {
+      lastStorageErrorAt = now;
+      showFeedback("Progress could not be saved in this browser. Keep this tab open and export a backup before closing it.", { persistent: true });
+    }
+    return false;
+  }
+}
+
+function renderStorageHealth() {
+  if (el.storageHealth) {
+    el.storageHealth.textContent = storageAvailable
+      ? "Saved privately in this browser"
+      : "Browser storage unavailable — export a backup now";
+    el.storageHealth.dataset.state = storageAvailable ? "ok" : "error";
+  }
+  if (el.lastBackupStatus) {
+    const backupMs = new Date(state?.lastBackupAt || "").getTime();
+    el.lastBackupStatus.textContent = Number.isFinite(backupMs)
+      ? `Last backup: ${new Date(backupMs).toLocaleString()}`
+      : "No backup exported yet";
+  }
 }
 
 function normalizeNRTConfigs(parsed) {
@@ -1657,79 +1731,159 @@ function openSlipSheet() {
   if (!el.slipSheet) return;
   setSlipDateTimeToNow();
   if (el.slipCountInput) el.slipCountInput.value = "1";
-  el.slipSheet.classList.remove("hidden");
-  el.slipSheet.setAttribute("aria-hidden", "false");
+  pendingSlipEntry = null;
+  if (el.slipEntryFields) el.slipEntryFields.hidden = false;
+  if (el.slipReview) el.slipReview.hidden = true;
+  if (el.slipRecovery) el.slipRecovery.hidden = true;
+  showLocalFeedback(el.slipFeedback, "");
+  openAccessibleSheet(el.slipSheet, { initialFocus: el.slipDateTimeInput });
 }
 
 function closeSlipSheet() {
   if (!el.slipSheet) return;
-  el.slipSheet.classList.add("hidden");
-  el.slipSheet.setAttribute("aria-hidden", "true");
+  pendingSlipEntry = null;
+  if (el.slipEntryFields) el.slipEntryFields.hidden = false;
+  if (el.slipReview) el.slipReview.hidden = true;
+  if (el.slipRecovery) el.slipRecovery.hidden = true;
+  closeAccessibleSheet(el.slipSheet);
 }
 
-function saveSlipLogEntry() {
+function readSlipLogEntry() {
   const timestamp = new Date(el.slipDateTimeInput?.value || "");
   const count = Math.round(Number(el.slipCountInput?.value || 0));
   const quitMs = getQuitDateMs();
   if (!Number.isFinite(timestamp.getTime()) || timestamp.getTime() > Date.now()) {
-    showFeedback("Enter a valid past smoking time.");
+    const message = "Choose when you smoked. The time must be now or earlier.";
+    showLocalFeedback(el.slipFeedback, message);
+    showFeedback(message);
+    el.slipDateTimeInput?.focus();
     return null;
   }
   if (Number.isFinite(quitMs) && timestamp.getTime() < quitMs) {
-    showFeedback("A slip must be after your original quit date.");
+    const message = "Choose a time after your original quit date. Your original quit journey will stay preserved.";
+    showLocalFeedback(el.slipFeedback, message);
+    showFeedback(message);
+    el.slipDateTimeInput?.focus();
     return null;
   }
   if (!Number.isFinite(count) || count < 1 || count > 200) {
-    showFeedback("Enter how many you smoked, from 1 to 200.");
+    const message = "Enter how many you smoked, from 1 to 200.";
+    showLocalFeedback(el.slipFeedback, message);
+    showFeedback(message);
+    el.slipCountInput?.focus();
     return null;
   }
+  return { timestamp, timestampISO: timestamp.toISOString(), count };
+}
 
-  const timestampISO = timestamp.toISOString();
+function reviewSlipLogEntry() {
+  const entry = readSlipLogEntry();
+  if (!entry) return null;
+  pendingSlipEntry = entry;
+  showLocalFeedback(el.slipFeedback, "");
+  if (el.slipReviewWhen) el.slipReviewWhen.textContent = entry.timestamp.toLocaleString();
+  if (el.slipReviewCount) {
+    el.slipReviewCount.textContent = `${entry.count} ${entry.count === 1 ? "cigarette or session" : "cigarettes or sessions"}`;
+  }
+  if (el.slipEntryFields) el.slipEntryFields.hidden = true;
+  if (el.slipRecovery) el.slipRecovery.hidden = true;
+  if (el.slipReview) el.slipReview.hidden = false;
+  el.confirmSlipLog?.focus();
+  return entry;
+}
+
+function editSlipLogEntry() {
+  pendingSlipEntry = null;
+  if (el.slipReview) el.slipReview.hidden = true;
+  if (el.slipEntryFields) el.slipEntryFields.hidden = false;
+  el.slipDateTimeInput?.focus();
+}
+
+function confirmSlipLogEntry() {
+  if (slipCommitInProgress) return null;
+  const entry = pendingSlipEntry || readSlipLogEntry();
+  if (!entry) return null;
+  slipCommitInProgress = true;
+  if (el.confirmSlipLog) el.confirmSlipLog.disabled = true;
+  const beforeState = JSON.parse(JSON.stringify(state));
+
   if (!Array.isArray(state.smokeEvents)) state.smokeEvents = [];
   state.smokeEvents.push({
     id: `smoke-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`,
-    timestamp: timestampISO,
-    count
+    timestamp: entry.timestampISO,
+    count: entry.count
   });
   if (state.smokeEvents.length > 500) state.smokeEvents = state.smokeEvents.slice(-500);
   state.slips += 1;
   const previousLastMs = new Date(state.lastSmokeAt || "").getTime();
-  const latestMs = Number.isFinite(previousLastMs) ? Math.max(previousLastMs, timestamp.getTime()) : timestamp.getTime();
+  const latestMs = Number.isFinite(previousLastMs) ? Math.max(previousLastMs, entry.timestamp.getTime()) : entry.timestamp.getTime();
   state.lastSmokeAt = new Date(latestMs).toISOString();
-  recordSmokeAt(timestampISO, count);
+  recordSmokeAt(entry.timestampISO, entry.count);
   updateDailyNicotineHistory();
-  closeSlipSheet();
 
-  let summary = `Logged ${count} at ${timestamp.toLocaleString()}.`;
+  let consequence = "Your original quit date is still preserved.";
   if (state.streakShields > 0) {
     state.streakShields -= 1;
-    summary += " Shield used, so no immediate hard reset.";
+    consequence += " One shield absorbed the setback.";
   } else {
     const xpPenalty = Math.min(Number(state.activeXP || 0), 12);
     state.activeXP = Math.max(0, Number(state.activeXP || 0) - xpPenalty);
-    summary += ` Minor penalty: -${xpPenalty} XP.`;
-  }
-
-  const wantsRevert = window.confirm("Do you want to revert your most recently unlocked milestone?");
-  if (wantsRevert) {
-    const reverted = revertLatestClaimedMilestone();
-    if (reverted) {
-      summary += ` Reverted milestone "${reverted.milestone.title}" (-${reverted.removedXP} XP).`;
-    } else {
-      summary += " No claimed milestone available to revert.";
-    }
+    if (xpPenalty > 0) consequence += ` Your current XP adjusted by ${xpPenalty}; unlocked milestones remain yours.`;
   }
 
   const weeklySummaries = runWeeklySmokingReviewIfDue();
-  if (weeklySummaries.length) {
-    window.alert(weeklySummaries.join("\n"));
-    summary += ` ${weeklySummaries[weeklySummaries.length - 1]}`;
+  const saved = saveState();
+  renderAll();
+  const committed = state.smokeEvents[state.smokeEvents.length - 1];
+  if (saved) {
+    lastSlipUndoSnapshot = { state: beforeState, expiresAt: Date.now() + 15000 };
+    if (slipUndoTimer) clearTimeout(slipUndoTimer);
+    slipUndoTimer = setTimeout(clearSlipUndo, 15000);
   }
 
-  saveState();
+  pendingSlipEntry = null;
+  if (el.slipEntryFields) el.slipEntryFields.hidden = true;
+  if (el.slipReview) el.slipReview.hidden = true;
+  if (el.slipRecovery) el.slipRecovery.hidden = false;
+  if (el.confirmSlipLog) el.confirmSlipLog.disabled = false;
+  slipCommitInProgress = false;
+
+  const summary = `Smoking entry saved. ${consequence} Focus on the next 10 minutes, not the whole journey.`;
+  showFeedback(summary, saved ? { actionLabel: "Undo", action: undoLastSlip, duration: 15000 } : { persistent: true });
+  if (weeklySummaries.length) {
+    // Weekly adjustments are preserved in state, but the immediate recovery moment stays focused and compassionate.
+  }
+  el.startSlipRescue?.focus();
+  return committed;
+}
+
+function clearSlipUndo() {
+  lastSlipUndoSnapshot = null;
+  if (slipUndoTimer) clearTimeout(slipUndoTimer);
+  slipUndoTimer = null;
+  if (statusActionHandler === undoLastSlip) clearStatusAction();
+}
+
+function undoLastSlip() {
+  if (!lastSlipUndoSnapshot || Date.now() > lastSlipUndoSnapshot.expiresAt) {
+    clearSlipUndo();
+    showFeedback("The undo window has ended. You can still correct the last-cigarette time in Profile.");
+    return false;
+  }
+  state = JSON.parse(JSON.stringify(lastSlipUndoSnapshot.state));
+  updateDailyNicotineHistory();
+  const saved = saveState();
+  clearSlipUndo();
+  closeSlipSheet();
   renderAll();
-  showFeedback(summary);
-  return state.smokeEvents[state.smokeEvents.length - 1];
+  showFeedback(saved ? "Smoking entry undone. Your previous streak and progress are restored." : "The entry was restored on screen, but Safari could not save the change.", { persistent: !saved });
+  return saved;
+}
+
+function startRescueAfterSlip() {
+  closeSlipSheet();
+  switchTab("cravingTab");
+  startRescue();
 }
 
 function wireTabs() {
@@ -1744,6 +1898,10 @@ function wireWelcomeGate() {
   document.querySelectorAll("[data-onboarding-mode]").forEach((btn) => {
     btn.addEventListener("click", () => {
       onboardingMode = String(btn.dataset.onboardingMode || "");
+      document.querySelectorAll("[data-onboarding-mode]").forEach((choice) => {
+        choice.setAttribute("aria-pressed", String(choice === btn));
+      });
+      showLocalFeedback(el.welcomeFeedback, "");
       renderWelcomeGate();
     });
   });
@@ -1769,17 +1927,27 @@ function wireProfileSheet() {
 }
 
 function exportQuitBackup() {
-  const payload = { format: "quitquest-backup", version: 1, exportedAt: new Date().toISOString(), state: { ...state } };
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = `quitquest-backup-${getTodayKey()}.json`;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
-  showFeedback("Backup downloaded. Store this file privately.");
+  try {
+    const exportedAt = new Date().toISOString();
+    state.lastBackupAt = exportedAt;
+    const payload = { format: "quitquest-backup", version: 1, exportedAt, state: { ...state } };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `quitquest-backup-${getTodayKey()}.json`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    const saved = saveState();
+    renderStorageHealth();
+    showFeedback(saved
+      ? "Backup downloaded. Keep the JSON file somewhere private."
+      : "Backup downloaded, but Safari could not update the last-backup status.");
+  } catch (error) {
+    showFeedback("Backup could not be created. Try again before clearing Safari data.", { persistent: true });
+  }
 }
 
 function isPlainRecord(value) {
@@ -1856,7 +2024,11 @@ async function importQuitBackup(event) {
     const payload = JSON.parse(await file.text());
     const restored = validateBackupPayload(payload);
     if (!window.confirm("Import and replace your progress on this device? Export the current progress first if you want to keep a copy.")) return;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(restored));
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(restored));
+    } catch (storageError) {
+      throw new Error("Safari could not save the restored backup. Check available storage and try again.");
+    }
     window.location.reload();
   } catch (error) {
     showFeedback(`Import failed: ${error.message}`);
@@ -1865,15 +2037,105 @@ async function importQuitBackup(event) {
   }
 }
 
+function getSheetFocusableElements(sheet) {
+  if (!sheet?.querySelectorAll) return [];
+  return [...sheet.querySelectorAll(
+    'button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+  )].filter((item) => !item.hidden
+    && !item.closest?.("[hidden]")
+    && item.getAttribute?.("aria-hidden") !== "true");
+}
+
+function openAccessibleSheet(sheet, options = {}) {
+  if (!sheet) return;
+  const currentFocus = document.activeElement && typeof document.activeElement.focus === "function"
+    ? document.activeElement
+    : null;
+  activeDialogSheet = sheet;
+  activeDialogDismissible = options.dismissible !== false;
+  activeDialogReturnFocus = pendingDialogReturnFocus || options.returnFocus || currentFocus;
+  pendingDialogReturnFocus = null;
+  sheet.classList.remove("hidden");
+  sheet.setAttribute("aria-hidden", "false");
+  setTimeout(() => {
+    const initial = options.initialFocus || getSheetFocusableElements(sheet)[0];
+    if (initial && typeof initial.focus === "function") initial.focus();
+  }, 0);
+}
+
+function closeAccessibleSheet(sheet) {
+  if (!sheet) return;
+  sheet.classList.add("hidden");
+  sheet.setAttribute("aria-hidden", "true");
+  if (activeDialogSheet === sheet) {
+    activeDialogSheet = null;
+    activeDialogDismissible = true;
+    const returnFocus = activeDialogReturnFocus;
+    activeDialogReturnFocus = null;
+    pendingDialogReturnFocus = returnFocus;
+    setTimeout(() => {
+      if (!activeDialogSheet && pendingDialogReturnFocus === returnFocus) {
+        pendingDialogReturnFocus = null;
+        if (returnFocus && typeof returnFocus.focus === "function") returnFocus.focus();
+      }
+    }, 0);
+  }
+}
+
+function wireDialogAccessibility() {
+  document.addEventListener("keydown", (event) => {
+    const sheet = activeDialogSheet;
+    if (!sheet || sheet.classList.contains("hidden")) return;
+    if (event.key === "Escape" && activeDialogDismissible) {
+      event.preventDefault();
+      if (sheet === el.profileSheet) closeProfileSheet();
+      else if (sheet === el.slipSheet) closeSlipSheet();
+      else if (sheet === el.nrtSheet) closeNRTSheet();
+      else if (sheet === el.nrtLogSheet) closeNRTLogSheet();
+      else if (sheet === el.nrtHistorySheet) closeNRTHistorySheet();
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const focusable = getSheetFocusableElements(sheet);
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  });
+}
+
+function updateAppViewportHeight() {
+  const viewportHeight = Number(window.visualViewport?.height || window.innerHeight || 0);
+  if (viewportHeight > 0 && document.documentElement?.style?.setProperty) {
+    document.documentElement.style.setProperty("--app-viewport-height", `${Math.round(viewportHeight)}px`);
+  }
+}
+
+function setupVisualViewport() {
+  updateAppViewportHeight();
+  if (!window.visualViewport?.addEventListener) return;
+  window.visualViewport.addEventListener("resize", updateAppViewportHeight);
+  window.visualViewport.addEventListener("scroll", updateAppViewportHeight);
+}
+
 function openProfileSheet() {
-  el.profileSheet.classList.remove("hidden");
-  el.profileSheet.setAttribute("aria-hidden", "false");
+  showLocalFeedback(el.profileFeedback, "");
+  renderStorageHealth();
+  openAccessibleSheet(el.profileSheet, {
+    initialFocus: el.quitDateInput,
+    returnFocus: document.getElementById("openProfile")
+  });
   renderBaselineEstimatePreview();
 }
 
 function closeProfileSheet() {
-  el.profileSheet.classList.add("hidden");
-  el.profileSheet.setAttribute("aria-hidden", "true");
+  closeAccessibleSheet(el.profileSheet);
 }
 
 function wireNRTSheet() {
@@ -1900,39 +2162,33 @@ function wireNRTSheet() {
 
 function openNRTSheet() {
   if (!el.nrtSheet) return;
-  el.nrtSheet.classList.remove("hidden");
-  el.nrtSheet.setAttribute("aria-hidden", "false");
+  openAccessibleSheet(el.nrtSheet, { initialFocus: el.customPatchNameInput });
 }
 
 function closeNRTSheet() {
   if (!el.nrtSheet) return;
-  el.nrtSheet.classList.add("hidden");
-  el.nrtSheet.setAttribute("aria-hidden", "true");
+  closeAccessibleSheet(el.nrtSheet);
 }
 
 function openNRTLogSheet() {
   if (!el.nrtLogSheet) return;
   if (el.nrtHistoryDateTimeInput && !el.nrtHistoryDateTimeInput.value) setNRTLogDateTimeToNow();
-  el.nrtLogSheet.classList.remove("hidden");
-  el.nrtLogSheet.setAttribute("aria-hidden", "false");
+  openAccessibleSheet(el.nrtLogSheet, { initialFocus: el.nrtHistoryDateTimeInput });
 }
 
 function closeNRTLogSheet() {
   if (!el.nrtLogSheet) return;
-  el.nrtLogSheet.classList.add("hidden");
-  el.nrtLogSheet.setAttribute("aria-hidden", "true");
+  closeAccessibleSheet(el.nrtLogSheet);
 }
 
 function openNRTHistorySheet() {
   if (!el.nrtHistorySheet) return;
-  el.nrtHistorySheet.classList.remove("hidden");
-  el.nrtHistorySheet.setAttribute("aria-hidden", "false");
+  openAccessibleSheet(el.nrtHistorySheet);
 }
 
 function closeNRTHistorySheet() {
   if (!el.nrtHistorySheet) return;
-  el.nrtHistorySheet.classList.add("hidden");
-  el.nrtHistorySheet.setAttribute("aria-hidden", "true");
+  closeAccessibleSheet(el.nrtHistorySheet);
   closeOpenNRTLogSwipe();
 }
 
@@ -2048,9 +2304,13 @@ function finalizeProfileSetup(mode, quitDate) {
 
 function saveWelcomeProfileForm() {
   if (!onboardingMode) {
-    window.alert("Choose how you are starting first.");
+    const message = "Choose how you are starting first.";
+    showLocalFeedback(el.welcomeFeedback, message);
+    showFeedback(message);
+    document.querySelector?.("[data-onboarding-mode]")?.focus();
     return;
   }
+  showLocalFeedback(el.welcomeFeedback, "");
 
   const now = new Date();
   let quitDate = null;
@@ -2059,26 +2319,47 @@ function saveWelcomeProfileForm() {
   } else {
     quitDate = new Date(el.welcomeQuitDateInput?.value || "");
     if (!Number.isFinite(quitDate.getTime())) {
-      window.alert("Set a valid quit date/time.");
+      const message = "Choose a valid quit date and time.";
+      showLocalFeedback(el.welcomeFeedback, message);
+      showFeedback(message);
+      el.welcomeQuitDateInput?.focus();
       return;
     }
     if (onboardingMode === "already_quit" && quitDate.getTime() > now.getTime()) {
-      window.alert("Already quit needs a past date/time.");
+      const message = "For Already Quit, choose a date and time in the past.";
+      showLocalFeedback(el.welcomeFeedback, message);
+      showFeedback(message);
+      el.welcomeQuitDateInput?.focus();
       return;
     }
     if (onboardingMode === "planning_to_quit" && quitDate.getTime() <= now.getTime()) {
-      window.alert("Planning mode needs a future quit date/time.");
+      const message = "For Planning To Quit, choose a date and time in the future.";
+      showLocalFeedback(el.welcomeFeedback, message);
+      showFeedback(message);
+      el.welcomeQuitDateInput?.focus();
       return;
     }
   }
 
-  const dailyConsumption = Math.max(1, Number(el.welcomeDailyInput?.value || 0));
-  const costPerPack = Math.max(0, Number(el.welcomeCostInput?.value || 0));
-  const packSize = Math.max(1, Number(el.welcomePackSizeInput?.value || 0));
-  if (!dailyConsumption || !packSize) {
-    window.alert("Fill in your daily use and units per pack/pod.");
+  const dailyInput = Number(el.welcomeDailyInput?.value || 0);
+  const packInput = Number(el.welcomePackSizeInput?.value || 0);
+  if (!Number.isFinite(dailyInput) || dailyInput < 1) {
+    const message = "Enter your typical daily use, from 1 to 200.";
+    showLocalFeedback(el.welcomeFeedback, message);
+    showFeedback(message);
+    el.welcomeDailyInput?.focus();
     return;
   }
+  if (!Number.isFinite(packInput) || packInput < 1) {
+    const message = "Enter how many units are in one pack or pod.";
+    showLocalFeedback(el.welcomeFeedback, message);
+    showFeedback(message);
+    el.welcomePackSizeInput?.focus();
+    return;
+  }
+  const dailyConsumption = Math.max(1, dailyInput);
+  const costPerPack = Math.max(0, Number(el.welcomeCostInput?.value || 0));
+  const packSize = Math.max(1, packInput);
 
   state.productType = String(el.welcomeProductTypeInput?.value || "cigarettes");
   state.currency = String(el.welcomeCurrencyInput?.value || "USD");
@@ -2092,20 +2373,30 @@ function saveWelcomeProfileForm() {
 }
 
 function saveProfileForm() {
+  showLocalFeedback(el.profileFeedback, "");
   const maybeQuitDate = new Date(el.quitDateInput.value);
   if (!Number.isFinite(maybeQuitDate.getTime())) {
-    showFeedback("Set a valid quit date/time.");
+    const message = "Choose a valid original quit date and time.";
+    showLocalFeedback(el.profileFeedback, message);
+    showFeedback(message);
+    el.quitDateInput?.focus();
     return;
   }
 
   const rawLastSmoke = el.lastSmokeAtInput?.value?.trim() || "";
   const lastSmoke = rawLastSmoke ? new Date(rawLastSmoke) : null;
   if (lastSmoke && (!Number.isFinite(lastSmoke.getTime()) || lastSmoke.getTime() > Date.now())) {
-    showFeedback("Enter a valid past last-cigarette time.");
+    const message = "Choose a last-smoking time in the past.";
+    showLocalFeedback(el.profileFeedback, message);
+    showFeedback(message);
+    el.lastSmokeAtInput?.focus();
     return;
   }
   if (lastSmoke && lastSmoke.getTime() < maybeQuitDate.getTime()) {
-    showFeedback("For a post-quit slip, last cigarette must be after your original quit date.");
+    const message = "The last-smoking time must be after your original quit date.";
+    showLocalFeedback(el.profileFeedback, message);
+    showFeedback(message);
+    el.lastSmokeAtInput?.focus();
     return;
   }
   state.lastSmokeAt = lastSmoke ? lastSmoke.toISOString() : "";
@@ -2121,11 +2412,16 @@ function saveProfileForm() {
   state.cigaretteStrength = normalizeCigaretteStrength(el.cigaretteStrengthInput.value);
   updateDailyNicotineHistory();
 
-  saveState();
+  const saved = saveState();
   hydrateNRTControls();
   renderAll();
   queueMissedMilestones();
-  closeProfileSheet();
+  if (saved) {
+    closeProfileSheet();
+    showFeedback("Profile saved. Your quit and streak dates are up to date.");
+  } else {
+    showLocalFeedback(el.profileFeedback, "Safari could not save these changes. Export a backup and try again.");
+  }
 }
 
 function formatPromptDateTimeValue(dateInput) {
@@ -3468,13 +3764,11 @@ function showLevelUpModal(data) {
   el.levelUpText.textContent = `Level ${level}`;
   el.levelUpProgressText.textContent = `${progressPct}% to Level ${Math.min(100, level + 1)} • ${xpToNext} XP to go`;
   el.levelUpProgressFill.style.width = `${progressPct}%`;
-  el.levelUpModal.classList.remove("hidden");
-  el.levelUpModal.setAttribute("aria-hidden", "false");
+  openAccessibleSheet(el.levelUpModal, { dismissible: false, initialFocus: el.levelUpContinueBtn });
 }
 
 function hideLevelUpModal() {
-  el.levelUpModal.classList.add("hidden");
-  el.levelUpModal.setAttribute("aria-hidden", "true");
+  closeAccessibleSheet(el.levelUpModal);
 }
 
 function openMilestoneModal(milestone, fromQueue = false) {
@@ -3484,13 +3778,11 @@ function openMilestoneModal(milestone, fromQueue = false) {
   el.milestoneModalTitle.textContent = milestone.title;
   el.milestoneModalDesc.textContent = milestone.desc;
   el.milestoneModalMeta.textContent = `+${unlockXP} XP`;
-  el.milestoneModal.classList.remove("hidden");
-  el.milestoneModal.setAttribute("aria-hidden", "false");
+  openAccessibleSheet(el.milestoneModal, { dismissible: false, initialFocus: el.milestoneUnlockBtn });
 }
 
 function closeMilestoneModal() {
-  el.milestoneModal.classList.add("hidden");
-  el.milestoneModal.setAttribute("aria-hidden", "true");
+  closeAccessibleSheet(el.milestoneModal);
 }
 
 function proceedMilestoneFlow() {
@@ -3709,11 +4001,15 @@ function wireCravingActions() {
   if (el.closeSlip) el.closeSlip.addEventListener("click", closeSlipSheet);
   if (el.closeSlipBackdrop) el.closeSlipBackdrop.addEventListener("click", closeSlipSheet);
   if (el.slipUseNowBtn) el.slipUseNowBtn.addEventListener("click", setSlipDateTimeToNow);
-  if (el.saveSlipLog) el.saveSlipLog.addEventListener("click", saveSlipLogEntry);
+  if (el.saveSlipLog) el.saveSlipLog.addEventListener("click", reviewSlipLogEntry);
+  if (el.editSlipLog) el.editSlipLog.addEventListener("click", editSlipLogEntry);
+  if (el.confirmSlipLog) el.confirmSlipLog.addEventListener("click", confirmSlipLogEntry);
+  if (el.startSlipRescue) el.startSlipRescue.addEventListener("click", startRescueAfterSlip);
 
   document.querySelectorAll(".trigger").forEach((btn) => {
     btn.addEventListener("click", () => {
       document.querySelectorAll(".trigger").forEach((b) => b.classList.remove("active"));
+      document.querySelectorAll(".trigger").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
       btn.classList.add("active");
       state.selectedTrigger = btn.dataset.trigger;
       el.selectedTrigger.textContent = `Trigger: ${state.selectedTrigger}`;
@@ -3725,6 +4021,7 @@ function wireCravingActions() {
   if (state.selectedTrigger) {
     const match = document.querySelector(`.trigger[data-trigger="${CSS.escape(state.selectedTrigger)}"]`);
     if (match) match.classList.add("active");
+    if (match) match.setAttribute("aria-pressed", "true");
     el.selectedTrigger.textContent = `Trigger: ${state.selectedTrigger}`;
   }
   renderTriggerCoach();
@@ -3787,13 +4084,73 @@ function wireFilters() {
   });
 }
 
-function showFeedback(msg) {
-  el.rescueFeedback.textContent = msg;
+function clearStatusAction() {
+  statusActionHandler = null;
+  if (el.appStatusAction) {
+    el.appStatusAction.hidden = true;
+    el.appStatusAction.textContent = "";
+  }
+}
+
+function showLocalFeedback(target, message) {
+  if (!target) return;
+  target.textContent = String(message || "");
+  target.hidden = !message;
+}
+
+function hideGlobalStatus() {
+  if (!el.appStatus) return;
+  el.appStatus.hidden = true;
+  el.appStatus.classList.remove("visible");
+  clearStatusAction();
+}
+
+function showFeedback(msg, options = {}) {
+  const message = String(msg || "").trim();
+  if (!message) return;
+  if (el.rescueFeedback) el.rescueFeedback.textContent = message;
+  if (!el.appStatus || !el.appStatusText) return;
+
+  if (statusDismissTimer) clearTimeout(statusDismissTimer);
+  el.appStatusText.textContent = message;
+  el.appStatus.hidden = false;
+  el.appStatus.classList.add("visible");
+  clearStatusAction();
+
+  if (options.actionLabel && typeof options.action === "function" && el.appStatusAction) {
+    statusActionHandler = options.action;
+    el.appStatusAction.textContent = options.actionLabel;
+    el.appStatusAction.hidden = false;
+  }
+
+  if (!options.persistent) {
+    const duration = Math.max(2500, Number(options.duration || 6000));
+    statusDismissTimer = setTimeout(hideGlobalStatus, duration);
+  }
+}
+
+function wireGlobalStatus() {
+  if (!el.appStatusAction) return;
+  el.appStatusAction.addEventListener("click", () => {
+    const action = statusActionHandler;
+    if (typeof action === "function") action();
+  });
+}
+
+function wireSupportTools() {
+  if (!el.supportTools) return;
+  el.supportTools.addEventListener("toggle", () => {
+    if (!el.supportTools.open) return;
+    lastNicotineTrendSignature = "";
+    window.requestAnimationFrame?.(() => renderNicotineTrendChart());
+  });
 }
 
 function switchTab(tabId) {
   document.querySelectorAll(".nav-item").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.tab === tabId);
+    if (btn.dataset.tab === tabId) btn.setAttribute("aria-current", "page");
+    else btn.removeAttribute?.("aria-current");
   });
   document.querySelectorAll(".tab-pane").forEach((pane) => {
     pane.classList.toggle("active", pane.id === tabId);
@@ -3912,10 +4269,10 @@ function renderTriggerCoach() {
     : {
         badge: "Ready",
         title: "Protect the next 10 minutes, not forever.",
-        copy: "Short, specific actions beat debating with a craving. Pick the trigger that matches the moment, then follow the plan.",
+        copy: "Start the reset first. If naming the trigger would help, open the optional trigger choices afterward.",
         steps: [
           "Start the 90-second rescue before the urge gets louder.",
-          "Name the trigger so your response becomes automatic next time.",
+          "If it helps, name the trigger so your response becomes easier next time.",
           "Use gum, patch, or another planned support tool if that is part of your quit strategy."
         ]
       };
@@ -4014,8 +4371,9 @@ function renderAll() {
   renderCustomPatchList();
   renderNRTLogList();
   renderNicotineTrendChart();
+  renderStorageHealth();
 
-  saveState();
+  saveState({ reportError: false });
 }
 
 function renderNextUnlock() {
