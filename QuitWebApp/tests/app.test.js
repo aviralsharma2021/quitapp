@@ -7,24 +7,30 @@ const vm = require("node:vm");
 process.env.TZ = "Asia/Dubai";
 
 function makeElement() {
+  let html = "";
+  const attributes = new Map();
+  const listeners = new Map();
   const element = {
     value: "",
     textContent: "",
-    innerHTML: "",
+    get innerHTML() { return html; },
+    set innerHTML(value) { html = value; this.children = []; },
+    children: [],
+    options: [],
+    get childElementCount() { return this.children.length; },
     hidden: false,
     files: [],
     dataset: {},
     style: { setProperty() {} },
     classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
-    addEventListener() {},
+    addEventListener(type, listener) { listeners.set(type, listener); },
     removeEventListener() {},
-    appendChild() {},
+    appendChild(child) { this.children.push(child); return child; },
     remove() {},
-    click() {},
+    click() { return listeners.get("click")?.({ target: this, preventDefault() {} }); },
     focus() {},
-    setAttribute() {},
-    getAttribute() { return null; },
-    querySelector() { return null; },
+    setAttribute(key, value) { attributes.set(key, String(value)); },
+    getAttribute(key) { return attributes.get(key) ?? null; },
     querySelectorAll() { return []; },
     querySelector() { return null; },
     getBoundingClientRect() { return { width: 360, height: 220, left: 0, top: 0 }; },
@@ -34,6 +40,11 @@ function makeElement() {
 }
 
 function loadApp() {
+  let clockOffset = 0;
+  class TestDate extends Date {
+    constructor(...args) { super(...(args.length ? args : [Date.now() + clockOffset])); }
+    static now() { return Date.now() + clockOffset; }
+  }
   const storage = new Map();
   const elements = new Map();
   const body = makeElement();
@@ -46,7 +57,7 @@ function loadApp() {
       return elements.get(id);
     },
     querySelectorAll() { return []; },
-    createElement() { return makeElement(); }
+    createElement(tag) { const node = makeElement(); node.tagName = tag.toUpperCase(); return node; }
   };
   const localStorage = {
     getItem(key) { return storage.has(key) ? storage.get(key) : null; },
@@ -67,7 +78,7 @@ function loadApp() {
     localStorage,
     Blob,
     URL: { createObjectURL() { return "blob:test"; }, revokeObjectURL() {} },
-    Date,
+    Date: TestDate,
     Intl,
     Math,
     JSON,
@@ -99,6 +110,25 @@ function loadApp() {
       getNicotineMilestones,
       updateDailyNicotineHistory,
       validateBackupPayload,
+      loadState,
+      saveState,
+      renderMilestones,
+      renderCustomPatchList,
+      renderQuickApplyCustomPatchList,
+      renderActivePatchList,
+      renderNRTLogList,
+      saveCustomPatchProfile,
+      saveProfileForm,
+      saveWelcomeProfileForm,
+      saveNRTUsageLog,
+      openProfileSheet,
+      closeProfileSheet,
+      hydrateProfileForm,
+      setOnboardingMode(mode) { onboardingMode = mode; },
+      editPatch(id) { return startEditCustomPatchProfile(id); },
+      showMoreHistory() { return showMoreNRTHistory(); },
+      editSmoke(id, at, count) { return editSmokeEvent(id, at, count); },
+      deleteSmoke(id) { return deleteSmokeEvent(id); },
       exportQuitBackup,
       importQuitBackup,
       readSavedState() { return JSON.parse(localStorage.getItem(STORAGE_KEY)); },
@@ -123,8 +153,167 @@ function loadApp() {
     };
   `;
   vm.runInContext(source, context, { filename: appPath });
+  context.__testApi.advanceTime = ms => { clockOffset += ms; };
   return context.__testApi;
 }
+
+test("saved smoking timestamps survive reload and recover from event history", () => {
+  const api = loadApp();
+  const quitDate = new Date(Date.now() - 48 * 3600000).toISOString();
+  const older = new Date(Date.now() - 2 * 3600000).toISOString();
+  const newer = new Date(Date.now() - 3600000).toISOString();
+  for (const [lastSmokeAt, events, expected] of [
+    [newer, [], newer],
+    ["", [{ id: "smoke", timestamp: newer, count: 1 }], newer],
+    [older, [{ id: "smoke", timestamp: newer, count: 1 }], newer],
+    ["", [], ""]
+  ]) {
+    api.setState({ quitDate, slips: 1, lastSmokeAt, smokeEvents: events });
+    api.saveState();
+    assert.equal(api.loadState().lastSmokeAt, expected);
+    assert.equal(api.readSavedState().quitDate, quitDate);
+  }
+});
+
+test("unchanged milestone ticks preserve completed expansion and node identity", () => {
+  const api = loadApp();
+  api.setState({ quitDate: new Date(Date.now() - 3620000).toISOString(), profileCompleted: true });
+  api.renderMilestones();
+  const list = api.getElement("milestoneList");
+  const before = [...list.children];
+  const completed = before.find(node => node.tagName === "DETAILS");
+  assert.ok(completed);
+  completed.open = true;
+  api.advanceTime(1000);
+  api.renderMilestones();
+  assert.equal(list.children.length, before.length);
+  list.children.forEach((node, index) => assert.equal(node, before[index]));
+  assert.equal(completed.open, true);
+});
+
+function fill(api, values) {
+  for (const [id, value] of Object.entries(values)) api.setElementValue(id, String(value));
+}
+
+test("invalid patch and profile numbers cannot mutate saved progress", () => {
+  const api = loadApp();
+  const quitDate = new Date(Date.now() - 86400000).toISOString();
+  api.setState({ quitDate, profileCompleted: true, dailyConsumption: 10, costPerPack: 20, packSize: 20 });
+  const before = api.getState();
+  fill(api, { customPatchNameInput: "Test patch", customPatchHoursInput: "", customPatchMgInput: "", customPatchBoxUnitsInput: "", customPatchBoxCostInput: "" });
+  assert.equal(api.saveCustomPatchProfile(), null);
+  assert.deepEqual(api.getState(), before);
+  for (const field of ["dailyInput", "costInput", "packSizeInput"]) {
+    for (const invalid of ["", "-1", "999", "not-a-number"]) {
+      api.hydrateProfileForm();
+      api.setElementValue(field, invalid);
+      api.saveProfileForm();
+      assert.deepEqual(api.getState(), before, `${field} ${invalid} must be rejected`);
+    }
+  }
+  const validPatch = { customPatchNameInput: "Test patch", customPatchHoursInput: "24", customPatchMgInput: "21", customPatchBoxUnitsInput: "7", customPatchBoxCostInput: "20" };
+  for (const field of ["customPatchHoursInput", "customPatchMgInput", "customPatchBoxUnitsInput", "customPatchBoxCostInput"]) {
+    for (const invalid of ["", "-1", "1000", "not-a-number"]) {
+      fill(api, validPatch);
+      api.setElementValue(field, invalid);
+      assert.equal(api.saveCustomPatchProfile(), null, `${field} ${invalid}`);
+      assert.deepEqual(api.getState(), before);
+    }
+  }
+});
+
+test("onboarding and NRT reject out-of-range numbers and invalid times", () => {
+  const api = loadApp();
+  api.setOnboardingMode("quit_now");
+  fill(api, { welcomeDailyInput: "999", welcomeCostInput: "20", welcomePackSizeInput: "20" });
+  const before = api.getState();
+  api.saveWelcomeProfileForm();
+  assert.deepEqual(api.getState(), before);
+  for (const quantity of ["", "0", "-2", "1.5", "51", "NaN"]) {
+    api.openNRTLogSheet();
+    fill(api, { nrtHistoryTypeSelect: "gum", nrtHistoryQuantityInput: quantity });
+    assert.equal(api.saveNRTUsageLog(), null);
+    assert.deepEqual(api.getState(), before);
+  }
+  fill(api, { nrtHistoryQuantityInput: "1", nrtHistoryDateTimeInput: "invalid" });
+  assert.equal(api.saveNRTUsageLog(), null);
+  assert.deepEqual(api.getState(), before);
+});
+
+test("Profile cancellation discards unsaved edits", () => {
+  const api = loadApp();
+  api.setState({ quitDate: new Date(Date.now() - 86400000).toISOString(), dailyConsumption: 10, costPerPack: 20, packSize: 20 });
+  api.openProfileSheet();
+  api.setElementValue("dailyInput", "99");
+  api.closeProfileSheet();
+  api.openProfileSheet();
+  assert.equal(api.getElement("dailyInput").value, "10");
+  assert.equal(api.getState().dailyConsumption, 10);
+});
+
+test("patch labels and imported identifiers render as inert text", () => {
+  const api = loadApp();
+  const label = '<b>marker</b><img src=x onerror="marker">';
+  const id = 'patch" onclick="marker';
+  const now = new Date().toISOString();
+  api.setState({
+    customPatchProfiles: [{ id, label, hours: 24, mgPerUnit: 21, unitsPerBox: 7, boxCost: 10 }],
+    selectedCustomPatchId: id,
+    nrtLogs: [{ id, product: "patchCustom", timestamp: now, quantity: 1, nicotineMg: 21, cost: 1, patchHours: 24, patchLabel: label }]
+  });
+  api.renderCustomPatchList();
+  api.renderQuickApplyCustomPatchList();
+  api.renderActivePatchList();
+  api.renderNRTLogList();
+  function markup(node) { return node.innerHTML + node.children.map(markup).join(""); }
+  for (const elementId of ["customPatchList", "quickApplyCustomPatchList", "activePatchList", "nrtLogList"]) {
+    const html = markup(api.getElement(elementId));
+    assert.doesNotMatch(html, /<b>marker|<img src=x| onclick="marker/);
+    assert.ok(html.includes("&lt;b&gt;marker") || html.includes("marker"), elementId);
+  }
+});
+
+test("NRT history can reveal entries beyond twelve days", () => {
+  const api = loadApp();
+  const logs = Array.from({ length: 15 }, (_, i) => ({ id: `log-${i}`, product: "gum", timestamp: new Date(Date.now() - i * 86400000).toISOString(), quantity: 1, nicotineMg: 2, cost: 0 }));
+  api.setState({ nrtLogs: logs });
+  api.renderNRTLogList();
+  assert.equal(api.getElement("nrtLogList").children.length, 12);
+  api.showMoreHistory();
+  assert.equal(api.getElement("nrtLogList").children.length, 15);
+});
+
+test("editing a patch profile preserves logged wear and dose snapshots", () => {
+  const api = loadApp();
+  const profile = { id: "custom", label: "Patch", hours: 24, mgPerUnit: 21, unitsPerBox: 7, boxCost: 14 };
+  const log = { id: "used", product: "patchCustom", timestamp: new Date().toISOString(), quantity: 1, nicotineMg: 21, patchHours: 24, patchLabel: "Patch", patchProfileId: "custom", cost: 2 };
+  api.setState({ customPatchProfiles: [profile], nrtLogs: [log] });
+  api.editPatch("custom");
+  fill(api, { customPatchNameInput: "Edited patch", customPatchHoursInput: "16", customPatchMgInput: "14", customPatchBoxUnitsInput: "7", customPatchBoxCostInput: "21" });
+  api.saveCustomPatchProfile();
+  assert.equal(api.getState().customPatchProfiles.length, 1);
+  assert.equal(api.getState().customPatchProfiles[0].mgPerUnit, 14);
+  assert.deepEqual(api.getState().nrtLogs, [log]);
+});
+
+test("durable smoking correction recomputes daily counts and latest smoking time", () => {
+  const api = loadApp();
+  const quitDate = new Date(Date.now() - 72 * 3600000).toISOString();
+  const first = new Date(Date.now() - 30 * 3600000);
+  const second = new Date(Date.now() - 3600000);
+  const firstKey = localDayKeyForTest(first), secondKey = localDayKeyForTest(second);
+  api.setState({ quitDate, lastSmokeAt: second.toISOString(), slips: 2, smokeEvents: [{ id: "first", timestamp: first.toISOString(), count: 1 }, { id: "second", timestamp: second.toISOString(), count: 2 }], smokeLogByDay: { [firstKey]: 1, [secondKey]: 2 } });
+  api.editSmoke("second", second.toISOString(), 3);
+  assert.equal(api.getState().smokeLogByDay[secondKey], 3);
+  api.deleteSmoke("second");
+  assert.equal(api.getState().lastSmokeAt, first.toISOString());
+  assert.equal(api.getState().smokeLogByDay[secondKey] || 0, 0);
+  assert.equal(api.getSmokingNicotineMgForDay(secondKey), 0);
+  api.deleteSmoke("first");
+  assert.equal(api.getState().lastSmokeAt, "");
+  assert.equal(api.getState().slips, 0);
+  assert.equal(api.getState().quitDate, quitDate);
+});
 
 test("chart pixel backing stays bounded across repeated high-DPR renders", () => {
   const api = loadApp();
@@ -302,9 +491,10 @@ test("reviews a smoking entry before committing and can undo the full change", (
   api.confirmSlipLogEntry();
   assert.equal(api.getState().smokeEvents.length, 1);
   assert.equal(api.getState().smokeLogByDay[localDayKeyForTest(smokedAt)], 2);
-  assert.equal(api.getState().streakShields, 0);
+  assert.equal(api.getState().streakShields, 1, "honest logging must not consume support");
 
-  assert.equal(api.undoLastSlip(), true);
+  assert.equal(api.getElement("undoSlipRecovery").hidden, false);
+  api.getElement("undoSlipRecovery").click();
   assert.equal(api.getState().smokeEvents.length, 0);
   assert.equal(api.getState().streakShields, 1);
   assert.equal(api.getState().activeXP, 20);
@@ -386,14 +576,15 @@ test("the interface exposes hardened mobile smoking, patch, and backup controls"
     "lastSmokeTimer", "lastSmokeAtInput", "backupExport", "backupImport", "backupFileInput",
     "appStatus", "appStatusAction", "slipSheet", "slipDateTimeInput", "slipCountInput", "saveSlipLog",
     "slipReview", "confirmSlipLog", "startSlipRescue", "storageHealth", "lastBackupStatus",
-    "nrtPatchEndDateTimeInput", "nrtPatchEndUseNowBtn", "activePatchList", "supportTools"
+    "nrtPatchEndDateTimeInput", "nrtPatchEndUseNowBtn", "activePatchList", "supportTools",
+    "undoSlipRecovery", "smokingHistoryList", "loadMoreNRTHistory", "cancelCustomPatchEdit", "nicotineDataBody"
   ]) {
     assert.match(html, new RegExp(`id=["']${id}["']`));
   }
   assert.match(html, /Estimated Nicotine Reduction/);
   assert.match(html, /role="dialog" aria-modal="true"/);
-  assert.match(html, /app\.js\?v=20261209-iphone-ux-v5/);
-  assert.match(html, /styles\.css\?v=20261209-iphone-ux-v5/);
+  assert.match(html, /app\.js\?v=20261209-iphone-ux-v6/);
+  assert.match(html, /styles\.css\?v=20261209-iphone-ux-v6/);
   assert.match(css, /\.welcome-gate\[hidden\]\s*\{\s*display:\s*none;/);
   assert.match(css, /\.welcome-form-card\[hidden\]\s*\{\s*display:\s*none;/);
   assert.match(css, /@media \(pointer: coarse\)/);

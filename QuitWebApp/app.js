@@ -319,6 +319,11 @@ let lastStorageErrorAt = 0;
 let state = loadState();
 let activeFilter = "all";
 let showAllMilestones = false;
+let lastMilestoneSignature = "";
+let nrtHistoryVisibleDays = 12;
+let editingCustomPatchId = "";
+let editingSmokeEventId = "";
+let lastSmokingHistorySignature = "";
 const tabScrollPositions = new Map();
 let dialogBackground = [];
 let rescueInterval = null;
@@ -565,7 +570,7 @@ function loadState() {
       if (!Number.isFinite(eventMs)) return latest;
       return Number.isFinite(latest) ? Math.max(latest, eventMs) : eventMs;
     }, NaN);
-    const lastSmokeMs = [savedLastSmokeMs, latestSmokeEventMs].filter(Number.isFinite).reduce((latest, value) => Math.max(latest, value), NaN);
+    const lastSmokeMs = Math.max(...[savedLastSmokeMs, latestSmokeEventMs].filter(Number.isFinite));
     merged.lastSmokeAt = Number.isFinite(lastSmokeMs) ? new Date(lastSmokeMs).toISOString() : "";
     merged.milestoneClaimedAt = normalizeMilestoneClaimedAt(parsed?.milestoneClaimedAt);
     merged.milestoneClaimedXP = normalizeMilestoneClaimedXP(parsed?.milestoneClaimedXP);
@@ -605,6 +610,25 @@ function saveState(options = {}) {
     }
     return false;
   }
+}
+
+function escapeHTML(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
+}
+
+function validateNumberField(input, label, min, max, integer = false, feedback = null) {
+  const raw = String(input?.value ?? "").trim();
+  const value = Number(raw);
+  if (!raw || !Number.isFinite(value) || value < min || value > max || (integer && !Number.isInteger(value))) {
+    const message = `Enter ${label} from ${min} to ${max}${integer ? " as a whole number" : ""}.`;
+    showLocalFeedback(feedback, message);
+    showFeedback(message);
+    input?.setAttribute("aria-invalid", "true");
+    input?.focus();
+    return null;
+  }
+  input?.removeAttribute?.("aria-invalid");
+  return value;
 }
 
 function renderStorageHealth() {
@@ -1163,8 +1187,8 @@ function getLevelData(totalXP) {
 }
 
 function getTrustScore() {
-  const streakDays = getStreakDays();
-  const score = 45 + Math.min(35, streakDays * 1.1) + Math.min(20, state.cravingsResisted * 0.38) - state.slips * 6;
+  const journeyDays = Math.max(0, (getNow() - getQuitDateMs()) / 86400000);
+  const score = 45 + Math.min(35, journeyDays * 1.1) + Math.min(20, state.cravingsResisted * 0.38);
   return Math.max(0, Math.min(100, Math.round(score)));
 }
 
@@ -1670,35 +1694,7 @@ function getWeeklySmokeWindow(reviewAnchorDay) {
 }
 
 function applyWeeklySmokingReview(window) {
-  const { windowStart, windowEnd, smokedDays, smokedCount } = window;
-  const periodLabel = `${windowStart} to ${windowEnd}`;
-  let summary = "";
-
-  if (smokedDays === 0) {
-    const bonusXP = 25;
-    state.activeXP += bonusXP;
-    summary = `Weekly check (${periodLabel}): no smoking logged for 7 days. +${bonusXP} XP bonus.`;
-    return summary;
-  }
-
-  if (smokedDays === 7) {
-    const xpPenalty = Math.min(Number(state.activeXP || 0), Math.max(80, Math.round(Number(state.activeXP || 0) * 0.35)));
-    state.activeXP = Math.max(0, Number(state.activeXP || 0) - xpPenalty);
-    summary = `Weekly check (${periodLabel}): smoking logged every day (7/7). Original quit date preserved; ${xpPenalty} XP reduced.`;
-    return summary;
-  }
-
-  if (smokedDays <= 3) {
-    const xpPenalty = Math.min(Number(state.activeXP || 0), Math.max(15, Math.round(Number(state.activeXP || 0) * 0.06)));
-    state.activeXP = Math.max(0, Number(state.activeXP || 0) - xpPenalty);
-    summary = `Weekly check (${periodLabel}): smoked on ${smokedDays}/7 days (${smokedCount} total). Minor reset: -${xpPenalty} XP.`;
-    return summary;
-  }
-
-  const xpPenalty = Math.min(Number(state.activeXP || 0), Math.max(45, Math.round(Number(state.activeXP || 0) * 0.15)));
-  state.activeXP = Math.max(0, Number(state.activeXP || 0) - xpPenalty);
-  summary = `Weekly check (${periodLabel}): smoked on ${smokedDays}/7 days (${smokedCount} total). Moderate reset: -${xpPenalty} XP.`;
-  return summary;
+  return `Weekly review (${window.windowStart} to ${window.windowEnd}): ${window.smokedCount} smoking sessions recorded across ${window.smokedDays} days. Keep using the support that helps you.`;
 }
 
 function runWeeklySmokingReviewIfDue() {
@@ -1732,6 +1728,10 @@ function setSlipDateTimeToNow() {
 
 function openSlipSheet() {
   if (!el.slipSheet) return;
+  editingSmokeEventId = "";
+  const title = document.getElementById("slipSheetTitle");
+  if (title) title.textContent = "Log Smoking";
+  if (el.confirmSlipLog) el.confirmSlipLog.textContent = "Log This Entry";
   setSlipDateTimeToNow();
   if (el.slipCountInput) el.slipCountInput.value = "1";
   pendingSlipEntry = null;
@@ -1753,7 +1753,7 @@ function closeSlipSheet() {
 
 function readSlipLogEntry() {
   const timestamp = new Date(el.slipDateTimeInput?.value || "");
-  const count = Math.round(Number(el.slipCountInput?.value || 0));
+  const count = Number(el.slipCountInput?.value || 0);
   const quitMs = getQuitDateMs();
   if (!Number.isFinite(timestamp.getTime()) || timestamp.getTime() > Date.now()) {
     const message = "Choose when you smoked. The time must be now or earlier.";
@@ -1769,7 +1769,7 @@ function readSlipLogEntry() {
     el.slipDateTimeInput?.focus();
     return null;
   }
-  if (!Number.isFinite(count) || count < 1 || count > 200) {
+  if (!Number.isInteger(count) || count < 1 || count > 200) {
     const message = "Enter how many you smoked, from 1 to 200.";
     showLocalFeedback(el.slipFeedback, message);
     showFeedback(message);
@@ -1806,6 +1806,12 @@ function confirmSlipLogEntry() {
   if (slipCommitInProgress) return null;
   const entry = pendingSlipEntry || readSlipLogEntry();
   if (!entry) return null;
+  if (editingSmokeEventId) {
+    const id = editingSmokeEventId;
+    const result = editSmokeEvent(id, entry.timestampISO, entry.count);
+    if (result) { editingSmokeEventId = ""; closeSlipSheet(); }
+    return result;
+  }
   slipCommitInProgress = true;
   if (el.confirmSlipLog) el.confirmSlipLog.disabled = true;
   const beforeState = JSON.parse(JSON.stringify(state));
@@ -1824,22 +1830,16 @@ function confirmSlipLogEntry() {
   recordSmokeAt(entry.timestampISO, entry.count);
   updateDailyNicotineHistory();
 
-  let consequence = "Your original quit date is still preserved.";
-  if (state.streakShields > 0) {
-    state.streakShields -= 1;
-    consequence += " One shield absorbed the setback.";
-  } else {
-    const xpPenalty = Math.min(Number(state.activeXP || 0), 12);
-    state.activeXP = Math.max(0, Number(state.activeXP || 0) - xpPenalty);
-    if (xpPenalty > 0) consequence += ` Your current XP adjusted by ${xpPenalty}; unlocked milestones remain yours.`;
-  }
+  const consequence = "Your original quit date and earned progress are preserved.";
 
   const weeklySummaries = runWeeklySmokingReviewIfDue();
   const saved = saveState();
   renderAll();
   const committed = state.smokeEvents[state.smokeEvents.length - 1];
   if (saved) {
-    lastSlipUndoSnapshot = { state: beforeState, expiresAt: Date.now() + 15000 };
+    lastSlipUndoSnapshot = { eventId: committed.id, previousLastSmokeAt: beforeState.lastSmokeAt, expiresAt: Date.now() + 15000 };
+    const undo = document.getElementById("undoSlipRecovery");
+    if (undo) undo.hidden = false;
     if (slipUndoTimer) clearTimeout(slipUndoTimer);
     slipUndoTimer = setTimeout(clearSlipUndo, 15000);
   }
@@ -1864,18 +1864,19 @@ function clearSlipUndo() {
   lastSlipUndoSnapshot = null;
   if (slipUndoTimer) clearTimeout(slipUndoTimer);
   slipUndoTimer = null;
+  const undo = document.getElementById("undoSlipRecovery");
+  if (undo) undo.hidden = true;
   if (statusActionHandler === undoLastSlip) clearStatusAction();
 }
 
 function undoLastSlip() {
   if (!lastSlipUndoSnapshot || Date.now() > lastSlipUndoSnapshot.expiresAt) {
     clearSlipUndo();
-    showFeedback("The undo window has ended. You can still correct the last-cigarette time in Profile.");
+    showFeedback("Use Smoking history to edit or remove the entry at any time.");
     return false;
   }
-  state = JSON.parse(JSON.stringify(lastSlipUndoSnapshot.state));
-  updateDailyNicotineHistory();
-  const saved = saveState();
+  const snapshot = lastSlipUndoSnapshot;
+  const saved = deleteSmokeEvent(snapshot.eventId, { previousLastSmokeAt: snapshot.previousLastSmokeAt, silent: true });
   clearSlipUndo();
   closeSlipSheet();
   renderAll();
@@ -1890,11 +1891,117 @@ function startRescueAfterSlip() {
 }
 
 function wireTabs() {
+  wireRecoveryActions();
   document.querySelectorAll(".nav-item").forEach((btn) => {
     btn.addEventListener("click", () => {
       switchTab(btn.dataset.tab);
     });
   });
+}
+
+function updateSmokeEventTotals(previous, replacement, previousLastSmokeAt) {
+  const oldDay = localDayKey(new Date(previous.timestamp));
+  state.smokeLogByDay[oldDay] = Math.max(0, Number(state.smokeLogByDay[oldDay] || 0) - previous.count);
+  if (replacement) recordSmokeAt(replacement.timestamp, replacement.count);
+  if (!replacement) state.slips = Math.max(0, Number(state.slips || 0) - 1);
+  if (state.lastSmokeAt === previous.timestamp) {
+    const candidates = state.smokeEvents.map((item) => new Date(item.timestamp).getTime());
+    if (previousLastSmokeAt) candidates.push(new Date(previousLastSmokeAt).getTime());
+    const latest = Math.max(...candidates.filter(Number.isFinite));
+    state.lastSmokeAt = Number.isFinite(latest) ? new Date(latest).toISOString() : "";
+  } else if (replacement && new Date(replacement.timestamp) > new Date(state.lastSmokeAt || 0)) state.lastSmokeAt = replacement.timestamp;
+  updateDailyNicotineHistory();
+  lastSmokingHistorySignature = "";
+  saveState();
+  renderAll();
+}
+
+function editSmokeEvent(id, timestampISO, count) {
+  const event = state.smokeEvents.find((item) => item.id === id);
+  const date = new Date(timestampISO);
+  if (!event || !Number.isFinite(date.getTime()) || date.getTime() > Date.now() || date.getTime() < getQuitDateMs() || !Number.isInteger(count) || count < 1 || count > 200) return false;
+  const previous = { ...event };
+  event.timestamp = date.toISOString();
+  event.count = count;
+  updateSmokeEventTotals(previous, event);
+  showFeedback("Smoking entry corrected. Daily totals and your current streak are updated.");
+  return event;
+}
+
+function deleteSmokeEvent(id, options = {}) {
+  const event = state.smokeEvents.find((item) => item.id === id);
+  if (!event) return false;
+  state.smokeEvents = state.smokeEvents.filter((item) => item.id !== id);
+  updateSmokeEventTotals(event, null, options.previousLastSmokeAt);
+  if (!options.silent) showFeedback("Smoking entry removed. Daily totals and your current streak are updated.");
+  return true;
+}
+
+function renderSmokingHistory() {
+  const list = document.getElementById("smokingHistoryList");
+  if (!list) return;
+  const events = [...state.smokeEvents].sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+  const signature = JSON.stringify(events);
+  if (signature === lastSmokingHistorySignature) return;
+  lastSmokingHistorySignature = signature;
+  list.innerHTML = events.length ? events.map((event) => `<article class="smoking-history-entry"><p>${escapeHTML(new Date(event.timestamp).toLocaleString())} • ${event.count} cigarettes or sessions</p><div class="history-entry-actions"><button class="secondary-btn" data-edit-smoke-id="${escapeHTML(event.id)}">Edit</button><button class="secondary-btn" data-delete-smoke-id="${escapeHTML(event.id)}">Remove entry</button></div></article>`).join("") : '<p class="subtle">No smoking entries. Entries you log can be corrected here at any time.</p>';
+}
+
+function wireRecoveryActions() {
+  document.getElementById("undoSlipRecovery")?.addEventListener("click", undoLastSlip);
+  document.getElementById("smokingHistoryList")?.addEventListener("click", (event) => {
+    const target = event.target.closest?.("button");
+    const editId = target?.dataset.editSmokeId;
+    const deleteId = target?.dataset.deleteSmokeId;
+    if (editId) {
+      const item = state.smokeEvents.find((entry) => entry.id === editId);
+      if (!item) return;
+      openSlipSheet();
+      editingSmokeEventId = editId;
+      const title = document.getElementById("slipSheetTitle");
+      if (title) title.textContent = "Edit Smoking Entry";
+      if (el.confirmSlipLog) el.confirmSlipLog.textContent = "Save Correction";
+      el.slipDateTimeInput.value = toDatetimeLocal(item.timestamp);
+      el.slipCountInput.value = String(item.count);
+    } else if (deleteId && window.confirm("Remove this smoking entry? Its count and nicotine estimate will be removed from that day.")) deleteSmokeEvent(deleteId);
+  });
+  document.getElementById("loadMoreNRTHistory")?.addEventListener("click", showMoreNRTHistory);
+  document.getElementById("cancelCustomPatchEdit")?.addEventListener("click", cancelCustomPatchEdit);
+  el.customPatchList?.addEventListener("click", (event) => {
+    const id = event.target.closest?.("[data-patch-edit]")?.dataset.patchEdit;
+    if (id) startEditCustomPatchProfile(id);
+  });
+}
+
+function startEditCustomPatchProfile(id) {
+  const profile = getCustomPatchProfileById(id);
+  if (!profile) return false;
+  editingCustomPatchId = profile.id;
+  el.customPatchNameInput.value = profile.label;
+  el.customPatchHoursInput.value = String(profile.hours);
+  el.customPatchMgInput.value = String(profile.mgPerUnit);
+  el.customPatchBoxUnitsInput.value = String(profile.unitsPerBox);
+  el.customPatchBoxCostInput.value = String(profile.boxCost);
+  const button = document.getElementById("saveCustomPatch");
+  if (button) button.textContent = "Save changes";
+  const cancel = document.getElementById("cancelCustomPatchEdit");
+  if (cancel) cancel.hidden = false;
+  el.customPatchNameInput.focus();
+  return true;
+}
+
+function cancelCustomPatchEdit() {
+  editingCustomPatchId = "";
+  const button = document.getElementById("saveCustomPatch");
+  if (button) button.textContent = "Save patch profile";
+  const cancel = document.getElementById("cancelCustomPatchEdit");
+  if (cancel) cancel.hidden = true;
+}
+
+function showMoreNRTHistory() {
+  nrtHistoryVisibleDays += 12;
+  lastNRTLogListSignature = "";
+  renderNRTLogList();
 }
 
 function wireWelcomeGate() {
@@ -2151,6 +2258,7 @@ function setupVisualViewport() {
 }
 
 function openProfileSheet() {
+  hydrateProfileForm();
   showLocalFeedback(el.profileFeedback, "");
   renderStorageHealth();
   openAccessibleSheet(el.profileSheet, {
@@ -2161,6 +2269,8 @@ function openProfileSheet() {
 }
 
 function closeProfileSheet() {
+  hydrateProfileForm();
+  hideGlobalStatus();
   closeAccessibleSheet(el.profileSheet);
 }
 
@@ -2286,6 +2396,8 @@ function hydrateWelcomeForm() {
 }
 
 function hydrateProfileForm() {
+  [el.quitDateInput, el.lastSmokeAtInput, el.dailyInput, el.costInput, el.packSizeInput].forEach((input) => input?.removeAttribute?.("aria-invalid"));
+  showLocalFeedback(el.profileFeedback, "");
   el.quitDateInput.value = toDatetimeLocal(state.quitDate);
   if (el.lastSmokeAtInput) el.lastSmokeAtInput.value = toDatetimeLocal(state.lastSmokeAt);
   el.productTypeInput.value = state.productType;
@@ -2373,8 +2485,12 @@ function saveWelcomeProfileForm() {
     }
   }
 
-  const dailyInput = Number(el.welcomeDailyInput?.value || 0);
-  const packInput = Number(el.welcomePackSizeInput?.value || 0);
+  const dailyInput = validateNumberField(el.welcomeDailyInput, "daily use", 1, 200, true, el.welcomeFeedback);
+  if (dailyInput === null) return;
+  const packInput = validateNumberField(el.welcomePackSizeInput, "units per pack", 1, 100, true, el.welcomeFeedback);
+  if (packInput === null) return;
+  const validatedCost = validateNumberField(el.welcomeCostInput, "cost per pack", 0, 200, false, el.welcomeFeedback);
+  if (validatedCost === null) return;
   if (!Number.isFinite(dailyInput) || dailyInput < 1) {
     const message = "Enter your typical daily use, from 1 to 200.";
     showLocalFeedback(el.welcomeFeedback, message);
@@ -2390,7 +2506,7 @@ function saveWelcomeProfileForm() {
     return;
   }
   const dailyConsumption = Math.max(1, dailyInput);
-  const costPerPack = Math.max(0, Number(el.welcomeCostInput?.value || 0));
+  const costPerPack = validatedCost;
   const packSize = Math.max(1, packInput);
 
   state.productType = String(el.welcomeProductTypeInput?.value || "cigarettes");
@@ -2406,6 +2522,12 @@ function saveWelcomeProfileForm() {
 
 function saveProfileForm() {
   showLocalFeedback(el.profileFeedback, "");
+  const daily = validateNumberField(el.dailyInput, "daily use", 1, 200, true, el.profileFeedback);
+  if (daily === null) return;
+  const cost = validateNumberField(el.costInput, "cost per pack", 0, 200, false, el.profileFeedback);
+  if (cost === null) return;
+  const packSize = validateNumberField(el.packSizeInput, "units per pack", 1, 100, true, el.profileFeedback);
+  if (packSize === null) return;
   const maybeQuitDate = new Date(el.quitDateInput.value);
   if (!Number.isFinite(maybeQuitDate.getTime())) {
     const message = "Choose a valid original quit date and time.";
@@ -2438,9 +2560,9 @@ function saveProfileForm() {
 
   state.productType = el.productTypeInput.value;
   state.currency = el.currencyInput.value || "USD";
-  state.dailyConsumption = Math.max(1, Number(el.dailyInput.value) || 1);
-  state.costPerPack = Math.max(0, Number(el.costInput.value) || 0);
-  state.packSize = Math.max(1, Number(el.packSizeInput.value) || 1);
+  state.dailyConsumption = daily;
+  state.costPerPack = cost;
+  state.packSize = packSize;
   state.cigaretteStrength = normalizeCigaretteStrength(el.cigaretteStrengthInput.value);
   updateDailyNicotineHistory();
 
@@ -2715,12 +2837,14 @@ function syncNRTHistoryQuantityInput() {
 
 function getSelectedNRTLogTimestampISO() {
   const raw = String(el.nrtHistoryDateTimeInput?.value || "").trim();
-  if (!raw) return new Date().toISOString();
   const parsed = new Date(raw);
   if (!Number.isFinite(parsed.getTime())) {
-    showFeedback("Invalid log date/time. Using current time.");
-    return new Date().toISOString();
+    showLocalFeedback(document.getElementById("nrtLogFeedback"), "Enter a valid date and time, or choose Use current time.");
+    el.nrtHistoryDateTimeInput?.setAttribute("aria-invalid", "true");
+    el.nrtHistoryDateTimeInput?.focus();
+    return null;
   }
+  el.nrtHistoryDateTimeInput?.removeAttribute?.("aria-invalid");
   return parsed.toISOString();
 }
 
@@ -2729,18 +2853,16 @@ function getSelectedPatchRemovalISO(startISO) {
   if (!raw) return "";
   const removed = new Date(raw);
   const start = new Date(startISO);
-  if (!Number.isFinite(removed.getTime())) {
-    showFeedback("Enter a valid patch removal time.");
+  const message = !Number.isFinite(removed.getTime()) ? "Enter a valid patch removal time."
+    : removed.getTime() < start.getTime() ? "Patch removal must be after the start time."
+      : removed.getTime() > Date.now() ? "Patch removal cannot be in the future." : "";
+  if (message) {
+    showLocalFeedback(document.getElementById("nrtLogFeedback"), message);
+    el.nrtPatchEndDateTimeInput?.setAttribute("aria-invalid", "true");
+    el.nrtPatchEndDateTimeInput?.focus();
     return null;
   }
-  if (removed.getTime() < start.getTime()) {
-    showFeedback("Patch removal must be after the start time.");
-    return null;
-  }
-  if (removed.getTime() > Date.now()) {
-    showFeedback("Patch removal cannot be in the future.");
-    return null;
-  }
+  el.nrtPatchEndDateTimeInput?.removeAttribute?.("aria-invalid");
   return removed.toISOString();
 }
 
@@ -2778,13 +2900,20 @@ function populateNRTHistoryTypeOptions() {
 
 function saveCustomPatchProfile() {
   const rawName = String(el.customPatchNameInput?.value || "").trim();
-  const hours = Math.max(1, Math.round(Number(el.customPatchHoursInput?.value || 0)));
-  const mgPerUnit = Math.max(0.1, Number(el.customPatchMgInput?.value || 0));
-  const unitsPerBox = Math.max(1, Math.round(Number(el.customPatchBoxUnitsInput?.value || 0)));
-  const boxCost = Math.max(0, Number(el.customPatchBoxCostInput?.value || 0));
+  const feedback = document.getElementById("customPatchFeedback");
+  showLocalFeedback(feedback, "");
+  const hours = validateNumberField(el.customPatchHoursInput, "patch hours", 1, 72, true, feedback);
+  if (hours === null) return null;
+  const mgPerUnit = validateNumberField(el.customPatchMgInput, "patch milligrams", 0.1, 50, false, feedback);
+  if (mgPerUnit === null) return null;
+  const unitsPerBox = validateNumberField(el.customPatchBoxUnitsInput, "patches per box", 1, 200, true, feedback);
+  if (unitsPerBox === null) return null;
+  const boxCost = validateNumberField(el.customPatchBoxCostInput, "box cost", 0, 500, false, feedback);
+  if (boxCost === null) return null;
 
-  if (!rawName) {
-    showFeedback("Enter a profile name.");
+  if (!rawName || rawName.length > 60) {
+    showLocalFeedback(feedback, "Enter a profile name of 1 to 60 characters.");
+    el.customPatchNameInput?.focus();
     return null;
   }
   if (!Number.isFinite(hours) || !Number.isFinite(mgPerUnit) || !Number.isFinite(unitsPerBox) || !Number.isFinite(boxCost)) {
@@ -2793,7 +2922,7 @@ function saveCustomPatchProfile() {
   }
 
   const profile = {
-    id: `cp-${Date.now()}-${Math.random().toString(16).slice(2, 7)}`,
+    id: editingCustomPatchId || `cp-${Date.now()}-${Math.random().toString(16).slice(2, 7)}`,
     label: rawName,
     hours,
     mgPerUnit,
@@ -2801,6 +2930,18 @@ function saveCustomPatchProfile() {
     boxCost
   };
 
+  if (editingCustomPatchId) {
+    const index = state.customPatchProfiles.findIndex((item) => item.id === editingCustomPatchId);
+    if (index < 0) return null;
+    state.customPatchProfiles[index] = profile;
+    cancelCustomPatchEdit();
+    saveState();
+    populateNRTHistoryTypeOptions();
+    renderQuickApplyCustomPatchList();
+    renderCustomPatchList();
+    showFeedback("Patch profile updated. Previous logs keep their original dose and wear time.");
+    return profile;
+  }
   const normalizedName = profile.label.trim().toLowerCase();
   const existing = getCustomPatchProfiles().find((item) =>
     String(item.label || "").trim().toLowerCase() === normalizedName &&
@@ -2940,10 +3081,14 @@ function logNRTUsage(product, quantity = 1, options = {}) {
 
 function saveNRTUsageLog() {
   const selectedType = String(el.nrtHistoryTypeSelect?.value || "gum");
-  const quantityInput = Math.max(1, Math.round(Number(el.nrtHistoryQuantityInput?.value || 1)));
+  const quantityInput = validateNumberField(el.nrtHistoryQuantityInput, "quantity", 1, 50, true, document.getElementById("nrtLogFeedback"));
+  if (quantityInput === null) return null;
   const timestampISO = getSelectedNRTLogTimestampISO();
+  if (!timestampISO) return null;
   if (new Date(timestampISO).getTime() > Date.now()) {
-    showFeedback("NRT start time cannot be in the future.");
+    showLocalFeedback(document.getElementById("nrtLogFeedback"), "NRT start time cannot be in the future.");
+    el.nrtHistoryDateTimeInput?.setAttribute("aria-invalid", "true");
+    el.nrtHistoryDateTimeInput?.focus();
     return null;
   }
   const selectedIsPatch = selectedType.startsWith("custom:") || isPatchProduct(selectedType);
@@ -3067,10 +3212,10 @@ function renderActivePatchList() {
     return `
       <article class="active-patch-card">
         <div>
-          <p class="mile-title">${label}</p>
+          <p class="mile-title">${escapeHTML(label)}</p>
           <p class="patch-strip-meta">${getPatchWearStatusText(log)} • ${todayMg.toFixed(1)} mg estimated today</p>
         </div>
-        <button class="secondary-btn" type="button" data-remove-patch-log-id="${log.id}">Remove now</button>
+        <button class="secondary-btn" type="button" data-remove-patch-log-id="${escapeHTML(log.id)}">Remove now</button>
       </article>
     `;
   }).join("");
@@ -3163,13 +3308,16 @@ function renderQuickPatchActions() {
   el.quickLogPatch24.dataset.patchShortcut = JSON.stringify(latest);
   el.quickLogPatch16.dataset.patchShortcut = JSON.stringify(previous);
 
-  el.quickLogPatch24.innerHTML = `${latest.badge}<br>${latest.label} (+${latest.mg.toFixed(1)} mg${latestHours})`;
-  el.quickLogPatch16.innerHTML = `${previous.badge}<br>${previous.label} (+${previous.mg.toFixed(1)} mg${previousHours})`;
+  el.quickLogPatch24.innerHTML = `${escapeHTML(latest.badge)}<br>${escapeHTML(latest.label)} (+${latest.mg.toFixed(1)} mg${latestHours})`;
+  el.quickLogPatch16.innerHTML = `${escapeHTML(previous.badge)}<br>${escapeHTML(previous.label)} (+${previous.mg.toFixed(1)} mg${previousHours})`;
   el.quickPatchInfo.textContent = "These buttons mirror your latest patch routine so re-applying the current plan stays fast.";
 }
 
 function renderQuickApplyCustomPatchList() {
   if (!el.quickApplyCustomPatchList) return;
+  const signature = JSON.stringify([getCustomPatchProfiles(), state.selectedCustomPatchId]);
+  if (el.quickApplyCustomPatchList.dataset.renderSignature === signature) return;
+  el.quickApplyCustomPatchList.dataset.renderSignature = signature;
   const profiles = [...getCustomPatchProfiles()].sort((a, b) => {
     if (a.id === state.selectedCustomPatchId) return -1;
     if (b.id === state.selectedCustomPatchId) return 1;
@@ -3188,11 +3336,11 @@ function renderQuickApplyCustomPatchList() {
     item.className = `patch-strip-card${selected ? " selected" : ""}`;
     item.innerHTML = `
       <div class="mile-head">
-        <p class="mile-title">${profile.label}</p>
+        <p class="mile-title">${escapeHTML(profile.label)}</p>
         <span class="pill">${selected ? "Default" : "Saved"}</span>
       </div>
       <p class="patch-strip-meta">${profile.hours}h • ${Number(profile.mgPerUnit).toFixed(1)} mg • ${profile.unitsPerBox} per box</p>
-      <button class="primary-btn" data-apply-custom-patch-id="${profile.id}">Apply</button>
+      <button class="primary-btn" data-apply-custom-patch-id="${escapeHTML(profile.id)}">Apply</button>
     `;
     el.quickApplyCustomPatchList.appendChild(item);
   });
@@ -3201,6 +3349,9 @@ function renderQuickApplyCustomPatchList() {
 function renderCustomPatchList() {
   if (!el.customPatchList) return;
   const profiles = getCustomPatchProfiles();
+  const signature = JSON.stringify([profiles, state.selectedCustomPatchId]);
+  if (el.customPatchList.dataset.renderSignature === signature) return;
+  el.customPatchList.dataset.renderSignature = signature;
 
   if (!profiles.length) {
     el.customPatchList.innerHTML = `<p class="subtle">No custom patch profiles yet. Add one above, then tap Apply daily.</p>`;
@@ -3214,13 +3365,14 @@ function renderCustomPatchList() {
     item.className = "mile";
     item.innerHTML = `
       <div class="mile-head">
-        <p class="mile-title">${getCustomPatchLabel(profile)}</p>
+        <p class="mile-title">${escapeHTML(getCustomPatchLabel(profile))}</p>
         <span class="pill">${selected ? "Selected" : "Saved"}</span>
       </div>
       <p class="mile-meta">${profile.hours}h • ${Number(profile.mgPerUnit).toFixed(1)} mg • ${profile.unitsPerBox} per box</p>
       <div class="rescue-actions" style="margin-top:8px;">
-        <button class="secondary-btn" data-select-custom-patch-id="${profile.id}">Set Default</button>
-        <button class="danger-btn" data-remove-custom-patch-id="${profile.id}">Remove</button>
+        <button class="secondary-btn" data-patch-edit="${escapeHTML(profile.id)}">Edit</button>
+        <button class="secondary-btn" data-select-custom-patch-id="${escapeHTML(profile.id)}">Set Default</button>
+        <button class="danger-btn" data-remove-custom-patch-id="${escapeHTML(profile.id)}">Remove</button>
       </div>
     `;
     el.customPatchList.appendChild(item);
@@ -3229,15 +3381,17 @@ function renderCustomPatchList() {
 
 function renderNRTLogList() {
   if (!el.nrtLogList) return;
+  const moreButton = document.getElementById("loadMoreNRTHistory");
   const sorted = [...(state.nrtLogs || [])].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
 
   if (!sorted.length) {
+    if (moreButton) moreButton.hidden = true;
     lastNRTLogListSignature = "";
     el.nrtLogList.innerHTML = `<p class="subtle">No NRT logs yet. Log current or historical entries to build your day-by-day nicotine view.</p>`;
     return;
   }
 
-  const signature = sorted.map((log) => `${log.id}:${log.timestamp}:${log.removedAt || ""}:${log.product}:${log.quantity}:${log.nicotineMg}`).join("|");
+  const signature = `${nrtHistoryVisibleDays}|${getTodayKey()}|${sorted.map((log) => `${log.id}:${log.timestamp}:${log.removedAt || ""}:${log.product}:${log.quantity}:${log.nicotineMg}:${log.patchLabel || ""}`).join("|")}`;
   if (signature === lastNRTLogListSignature && el.nrtLogList.childElementCount) return;
   lastNRTLogListSignature = signature;
 
@@ -3260,7 +3414,12 @@ function renderNRTLogList() {
 
   el.nrtLogList.innerHTML = "";
 
-  groups.slice(0, 12).forEach((group, idx) => {
+  if (moreButton) {
+    moreButton.hidden = groups.length <= nrtHistoryVisibleDays;
+    moreButton.textContent = `Show older entries (${Math.max(0, groups.length - nrtHistoryVisibleDays)} more days)`;
+  }
+
+  groups.slice(0, nrtHistoryVisibleDays).forEach((group, idx) => {
     const labels = [...new Set(group.logs.map((log) =>
       log.product === "patchCustom"
         ? (log.patchLabel || `${Math.max(0, Number(log.patchHours || 0)) || "?"}h Patch`)
@@ -3283,8 +3442,8 @@ function renderNRTLogList() {
     details.innerHTML = `
       <summary>
         <div class="log-day-summary-main">
-          <p class="mile-title">${dayTitle}</p>
-          <p class="mile-meta">${group.logs.length} entr${group.logs.length === 1 ? "y" : "ies"} • ${productSummary}${moreCount ? ` • +${moreCount} more` : ""}</p>
+          <p class="mile-title">${escapeHTML(dayTitle)}</p>
+          <p class="mile-meta">${group.logs.length} entr${group.logs.length === 1 ? "y" : "ies"} • ${escapeHTML(productSummary)}${moreCount ? ` • +${moreCount} more` : ""}</p>
         </div>
         <div class="log-day-summary-extra">
           <span class="pill">${group.nicotine.toFixed(1)} mg</span>
@@ -3302,15 +3461,15 @@ function renderNRTLogList() {
             : when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
           const nicotineForDay = getRawNicotineForLogOnDay(log, group.dayKey);
           const removeButton = patch && isPatchActive(log)
-            ? `<button class="secondary-btn log-entry-remove" type="button" data-remove-patch-log-id="${log.id}">Remove now</button>`
+            ? `<button class="secondary-btn log-entry-remove" type="button" data-remove-patch-log-id="${escapeHTML(log.id)}">Remove now</button>`
             : "";
           return `
-            <div class="log-entry-swipe" data-log-id="${log.id}">
-              <button class="log-entry-delete" data-delete-nrt-log-id="${log.id}">Delete</button>
+            <div class="log-entry-swipe" data-log-id="${escapeHTML(log.id)}">
+              <button class="log-entry-delete" data-delete-nrt-log-id="${escapeHTML(log.id)}">Delete</button>
               <div class="log-entry-surface">
                 <div class="log-entry-main">
-                  <p class="mile-title">${productLabel} x${log.quantity}</p>
-                  <p class="log-entry-time">${timeText}</p>
+                  <p class="mile-title">${escapeHTML(productLabel)} x${escapeHTML(log.quantity)}</p>
+                  <p class="log-entry-time">${escapeHTML(timeText)}</p>
                   ${removeButton}
                 </div>
                 <div class="log-entry-value">
@@ -3501,6 +3660,19 @@ function renderNicotineTrendChart() {
   if (!el.nicotineTrendChart) return;
 
   const series = getNicotineTrendSeries();
+  const tableBody = document.getElementById("nicotineDataBody");
+  const dataSignature = series.map((point) => `${point.dayKey}:${point.mg}:${point.source}`).join("|");
+  if (tableBody && tableBody.dataset.signature !== dataSignature) {
+    tableBody.dataset.signature = dataSignature;
+    tableBody.innerHTML = series.map((point) => {
+      const day = parseDayKey(point.dayKey);
+      const dateLabel = day ? day.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" }) : point.dayKey;
+      const hasValue = point.source === "actual" || point.source === "planned";
+      const value = hasValue ? Number(point.mg).toFixed(1) : "Unknown";
+      const source = point.source === "actual" ? "Logged estimate" : point.source === "planned" ? "Planned" : "No entry";
+      return `<tr><th scope="row">${escapeHTML(dateLabel)}</th><td>${escapeHTML(value)}</td><td>${escapeHTML(source)}</td></tr>`;
+    }).join("");
+  }
   const canvas = el.nicotineTrendChart;
   const hasData = series.some((point) => point.source === "actual" || point.source === "planned");
   const chartWrap = document.getElementById("nicotineChartWrap") || canvas.parentElement;
@@ -4124,8 +4296,9 @@ function wireQuestActions() {
 
 function wireFilters() {
   document.querySelectorAll(".filter").forEach((btn) => {
+    btn.setAttribute("aria-pressed", String(btn.dataset.filter === activeFilter));
     btn.addEventListener("click", () => {
-      document.querySelectorAll(".filter").forEach((b) => b.classList.remove("active"));
+      document.querySelectorAll(".filter").forEach((b) => { b.classList.remove("active"); b.setAttribute("aria-pressed", String(b === btn)); });
       btn.classList.add("active");
       activeFilter = btn.dataset.filter;
       renderMilestones();
@@ -4157,7 +4330,7 @@ function hideGlobalStatus() {
 function showFeedback(msg, options = {}) {
   const message = String(msg || "").trim();
   if (!message) return;
-  if (el.rescueFeedback) el.rescueFeedback.textContent = message;
+  if (options.rescue && el.rescueFeedback) el.rescueFeedback.textContent = message;
   if (!el.appStatus || !el.appStatusText) return;
 
   if (statusDismissTimer) clearTimeout(statusDismissTimer);
@@ -4348,6 +4521,7 @@ function renderTriggerCoach() {
 }
 
 function renderAll() {
+  renderSmokingHistory();
   renderWelcomeGate();
   if (!hasConfiguredProfile()) return;
 
@@ -4371,7 +4545,7 @@ function renderAll() {
     el.timeClean.textContent = formatDuration(elapsedMs);
   }
   el.xpText.textContent = `${totalXP} XP • ${levelData.xpToNext} to next`;
-  el.trustScore.textContent = `Trust ${getTrustScore()}`;
+  el.trustScore.textContent = `Support ${getTrustScore()}`;
   if (el.heroMood) el.heroMood.textContent = getHeroMoodText();
 
   el.moneySaved.textContent = formatMoney(getMoneySaved());
@@ -4481,6 +4655,10 @@ function renderQuests() {
 
 function renderMilestones() {
   const all = getAllMilestones();
+  const signature = JSON.stringify([showAllMilestones, activeFilter, all.map((m) => [m.id, isMilestoneUnlocked(m), isMilestoneClaimed(m.id), isMilestoneSkipped(m.id)])]);
+  if (signature === lastMilestoneSignature) return;
+  lastMilestoneSignature = signature;
+  const completedWasOpen = Boolean(el.milestoneList.querySelector?.("details[open]"));
   let filtered = all.filter((m) => !showAllMilestones || activeFilter === "all" || m.type === activeFilter);
 
   filtered.sort((a, b) => getMilestoneSortValue(a) - getMilestoneSortValue(b));
@@ -4501,6 +4679,7 @@ function renderMilestones() {
     filtered = [...ready, ...next, ...completed];
     for (const [title, entries] of [["Ready now", ready], ["Next three", next], ["Completed", completed]]) {
       const group = document.createElement(title === "Completed" ? "details" : "section");
+      if (title === "Completed") group.open = completedWasOpen;
       group.className = "milestone-group";
       const heading = document.createElement(title === "Completed" ? "summary" : "h3");
       heading.textContent = `${title} (${entries.length})`;
