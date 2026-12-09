@@ -13,7 +13,7 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="stylesheet" href="styles.css?v=20261209-iphone-ux-v5" />
+  <link rel="stylesheet" href="styles.css?v=20261209-iphone-ux-v6" />
 </head>
 <body>
   <div class="ambient">
@@ -70,13 +70,13 @@
           </select>
         </label>
         <label>Daily use (cigs or sessions)
-          <input id="welcomeDailyInput" type="number" min="1" max="200" step="1" placeholder="Example: 20" />
+          <input id="welcomeDailyInput" type="number" min="1" max="200" step="1" placeholder="Example: 20" required aria-describedby="welcomeFeedback" />
         </label>
         <label>Cost per pack/pod
-          <input id="welcomeCostInput" type="number" min="0" max="200" step="0.01" placeholder="Example: 24" />
+          <input id="welcomeCostInput" type="number" min="0" max="200" step="0.01" placeholder="Example: 24" required aria-describedby="welcomeFeedback" />
         </label>
         <label>Units per pack/pod
-          <input id="welcomePackSizeInput" type="number" min="1" max="100" step="1" />
+          <input id="welcomePackSizeInput" type="number" min="1" max="100" step="1" required aria-describedby="welcomeFeedback" />
         </label>
         <label>Cigarette strength
           <select id="welcomeCigaretteStrengthInput">
@@ -121,7 +121,7 @@
           <p id="lastSmokeTimer" class="timer streak-timer">00:00:00</p>
           <div class="hero-row">
             <span id="xpText">0 XP</span>
-            <span id="trustScore">Trust 50</span>
+            <span id="trustScore">Support 50</span>
           </div>
           <p id="heroMood" class="hero-mood">You are building something worth protecting.</p>
         </div>
@@ -135,7 +135,7 @@
         <p id="protectTitle" class="next-title">The next urge is not worth the progress you already own.</p>
         <p id="protectCopy" class="subtle">You start each day with momentum. Build protection by using rescue early, finishing small quests, and keeping your support tools close.</p>
         <div id="guardMeter" class="guard-meter" aria-hidden="true"></div>
-        <p id="protectLossText" class="protect-loss">Protect today and your next reward gets closer. A slip only buys a few minutes and asks for much more in return.</p>
+        <p id="protectLossText" class="protect-loss">Every support action helps you through the next urge. Your progress remains yours.</p>
         <div class="protect-actions">
           <button id="protectRunBtn" class="primary-btn">Protect My Quit</button>
           <button id="viewRewardsBtn" class="secondary-btn">See Rewards</button>
@@ -223,6 +223,13 @@
 	        <p id="rescueFeedback" class="feedback" role="status" aria-live="polite"></p>
 	      </section>
 
+        <details id="smokingHistory" class="card history-details">
+          <summary>Smoking history and corrections</summary>
+          <p class="subtle">Correct the time or amount of a smoking entry, or delete an entry logged by mistake. Your daily estimates and current streak update with the correction; your original quit date stays unchanged.</p>
+          <p id="smokingHistoryFeedback" class="feedback" role="alert"></p>
+          <div id="smokingHistoryList" class="timeline"></div>
+        </details>
+
         <section class="card coach-card">
           <div class="section-head">
             <h2>Fastest Way Through</h2>
@@ -274,6 +281,16 @@
                   <canvas id="nicotineTrendChart" height="220" role="img" aria-label="Estimated daily nicotine in milligrams" aria-describedby="nicotineTrendSummary">Daily nicotine values are summarized below.</canvas>
                 </div>
                 <p id="nicotineTrendSummary" class="subtle"></p>
+                <details class="chart-data-details">
+                  <summary>View daily values</summary>
+                  <div class="data-table-wrap">
+                    <table class="nicotine-data-table">
+                      <caption>Daily nicotine estimates in milligrams</caption>
+                      <thead><tr><th scope="col">Date</th><th scope="col">Estimated mg</th><th scope="col">Source</th></tr></thead>
+                      <tbody id="nicotineDataBody"></tbody>
+                    </table>
+                  </div>
+                </details>
               </div>
             </section>
           </div>
@@ -290,14 +307,14 @@
       </section>
 
       <section id="milestoneFilters" class="chips-row">
-        <button class="chip filter active" data-filter="all">All</button>
-        <button class="chip filter" data-filter="prep">Prep</button>
-        <button class="chip filter" data-filter="health">Health</button>
-        <button class="chip filter" data-filter="symptom">Body</button>
-        <button class="chip filter" data-filter="nicotine">Nicotine</button>
-        <button class="chip filter" data-filter="momentum">Momentum</button>
-        <button class="chip filter" data-filter="money">Money</button>
-        <button class="chip filter" data-filter="resilience">Resilience</button>
+        <button class="chip filter active" data-filter="all" aria-pressed="true">All</button>
+        <button class="chip filter" data-filter="prep" aria-pressed="false">Prep</button>
+        <button class="chip filter" data-filter="health" aria-pressed="false">Health</button>
+        <button class="chip filter" data-filter="symptom" aria-pressed="false">Body</button>
+        <button class="chip filter" data-filter="nicotine" aria-pressed="false">Nicotine</button>
+        <button class="chip filter" data-filter="momentum" aria-pressed="false">Momentum</button>
+        <button class="chip filter" data-filter="money" aria-pressed="false">Money</button>
+        <button class="chip filter" data-filter="resilience" aria-pressed="false">Resilience</button>
       </section>
 
       <section id="milestoneList" class="timeline"></section>
@@ -315,7 +332,7 @@
           <li>Contingency management evidence for frequent early rewards</li>
         </ul>
         <a href="RESEARCH.md" class="text-link">Open full research notes</a>
-        <a href="GAME_STRATEGY.md" class="text-link">Open game strategy blueprint</a>
+        <a href="GAME_STRATEGY.md" class="text-link">How quests and rewards work</a>
       </section>
 
       <section class="card">
@@ -331,10 +348,11 @@
       <div class="sheet-card">
         <div class="section-head sheet-header">
           <h2 id="profileSheetTitle">Profile Setup</h2>
-          <button id="closeProfile" class="chip-btn">Done</button>
+          <button id="closeProfile" class="chip-btn">Cancel</button>
         </div>
+        <p class="subtle">Save your changes below. Cancel closes this form without saving edits.</p>
         <label>Original quit date/time (preserved after slips)
-          <input id="quitDateInput" type="datetime-local" />
+          <input id="quitDateInput" type="datetime-local" required aria-describedby="profileFeedback" />
         </label>
         <label>Last cigarette after quitting (optional)
           <input id="lastSmokeAtInput" type="datetime-local" />
@@ -359,13 +377,13 @@
           </select>
         </label>
         <label>Daily use (cigs or sessions)
-          <input id="dailyInput" type="number" min="1" max="200" step="1" />
+          <input id="dailyInput" type="number" min="1" max="200" step="1" required aria-describedby="profileFeedback" />
         </label>
         <label>Cost per pack/pod
-          <input id="costInput" type="number" min="0" max="200" step="0.01" />
+          <input id="costInput" type="number" min="0" max="200" step="0.01" required aria-describedby="profileFeedback" />
         </label>
         <label>Units per pack/pod
-          <input id="packSizeInput" type="number" min="1" max="100" step="1" />
+          <input id="packSizeInput" type="number" min="1" max="100" step="1" required aria-describedby="profileFeedback" />
         </label>
         <label>Cigarette strength
           <select id="cigaretteStrengthInput">
@@ -406,11 +424,11 @@
           <div id="slipEntryFields">
             <p class="subtle">Record what happened without losing your original quit date. Your current smoke-free streak will restart from the time you enter.</p>
             <label>When did you smoke?
-              <input id="slipDateTimeInput" type="datetime-local" />
+              <input id="slipDateTimeInput" type="datetime-local" required aria-describedby="slipFeedback" />
             </label>
             <button id="slipUseNowBtn" class="secondary-btn" type="button">Use Current Time</button>
             <label>How many cigarettes or smoking sessions?
-              <input id="slipCountInput" type="number" min="1" max="200" step="1" value="1" />
+              <input id="slipCountInput" type="number" min="1" max="200" step="1" value="1" required aria-describedby="slipFeedback" />
             </label>
             <p id="slipFeedback" class="feedback" role="alert" aria-live="assertive"></p>
             <div class="sheet-actions">
@@ -433,8 +451,10 @@
             <h3>Your quit is still yours.</h3>
             <p class="subtle">The entry is saved and your original quit date is protected. Focus on the next ten minutes.</p>
             <div class="sheet-actions">
+              <button id="undoSlipRecovery" class="secondary-btn" type="button" hidden>Undo this entry</button>
               <button id="startSlipRescue" class="primary-btn" type="button">Start a 90-Second Reset</button>
             </div>
+            <p class="subtle">You can also correct saved entries in Smoking history on the Crave tab.</p>
           </div>
         </div>
       </section>
@@ -446,25 +466,27 @@
 	          <h2 id="nrtSheetTitle">Custom Patch Profiles</h2>
 	          <button id="closeNRT" class="chip-btn">Done</button>
 	        </div>
-	        <p class="subtle">Create named patch profiles once. You can quick-apply or historical-log by profile name from Crave.</p>
+	        <p class="subtle">Save the details from your patch packaging, then apply or log it by name. Editing a profile changes future entries only.</p>
 	        <label>Profile name
-	          <input id="customPatchNameInput" type="text" maxlength="60" placeholder="Example: Week 2 Patch" />
+	          <input id="customPatchNameInput" type="text" maxlength="60" placeholder="Example: Week 2 Patch" required aria-describedby="customPatchFeedback" />
 	        </label>
 	        <div class="nrt-plan-grid">
 	          <label>Wear time (hours)
-	            <input id="customPatchHoursInput" type="number" min="1" max="72" step="1" />
+	            <input id="customPatchHoursInput" type="number" min="1" max="72" step="1" required aria-describedby="customPatchFeedback" />
 	          </label>
 	          <label>Strength (mg/patch)
-	            <input id="customPatchMgInput" type="number" min="0.1" max="50" step="0.1" />
+	            <input id="customPatchMgInput" type="number" min="0.1" max="50" step="0.1" required aria-describedby="customPatchFeedback" />
 	          </label>
 	          <label>Patches per box
-	            <input id="customPatchBoxUnitsInput" type="number" min="1" max="200" step="1" />
+	            <input id="customPatchBoxUnitsInput" type="number" min="1" max="200" step="1" required aria-describedby="customPatchFeedback" />
 	          </label>
 	          <label>Box cost
-	            <input id="customPatchBoxCostInput" type="number" min="0" max="500" step="0.01" />
+	            <input id="customPatchBoxCostInput" type="number" min="0" max="500" step="0.01" required aria-describedby="customPatchFeedback" />
 	          </label>
 	        </div>
+	        <p id="customPatchFeedback" class="feedback" role="alert"></p>
 	        <div class="sheet-actions">
+	          <button id="cancelCustomPatchEdit" class="secondary-btn" type="button" hidden>Cancel edit</button>
 	          <button id="saveCustomPatch" class="primary-btn">Save Patch Profile</button>
 	        </div>
 	        <div id="customPatchList" class="timeline"></div>
@@ -481,14 +503,14 @@
 	        <p class="subtle">Log nicotine replacement now or at an earlier time. Log one patch at a time.</p>
 	        <div class="nrt-prod nrt-entry-fields">
 	          <label><span id="nrtLogDateTimeLabel">Log date/time</span>
-	            <input id="nrtHistoryDateTimeInput" type="datetime-local" />
+	            <input id="nrtHistoryDateTimeInput" type="datetime-local" required aria-describedby="nrtLogFeedback" />
 	          </label>
 	          <button id="nrtHistoryUseNowBtn" class="secondary-btn">Use Current Time</button>
 	          <label>Product
 	            <select id="nrtHistoryTypeSelect"></select>
 	          </label>
 	          <label>Quantity
-	            <input id="nrtHistoryQuantityInput" type="number" min="1" max="50" step="1" />
+	            <input id="nrtHistoryQuantityInput" type="number" min="1" max="50" step="1" required aria-describedby="nrtLogFeedback" />
 	          </label>
 	          <div id="nrtPatchEndWrap" class="patch-end-fields" hidden>
 	            <label>Patch removal time (optional)
@@ -498,6 +520,7 @@
 	            <p class="subtle">Leave blank if the patch is still on. You can remove it later from the active patch card or History.</p>
 	          </div>
 	        </div>
+	        <p id="nrtLogFeedback" class="feedback" role="alert"></p>
 	        <div class="sheet-actions nrt-entry-actions">
 	          <button id="nrtHistoryLogBtn" class="primary-btn">Log entry</button>
 	        </div>
@@ -514,6 +537,7 @@
 	        <p class="subtle">Review patch start, removal and wear time. Remove an active patch or delete an incorrect entry here.</p>
 	        <button id="undoLastNRTLog" class="secondary-btn">Undo last log</button>
 	        <div id="nrtLogList" class="timeline"></div>
+	        <button id="loadMoreNRTHistory" class="secondary-btn" type="button" hidden>Show older entries</button>
 	      </div>
 	    </section>
 
@@ -529,8 +553,8 @@
         <div class="rescue-actions">
           <button id="milestoneUnlockBtn" class="primary-btn">Unlock</button>
           <button id="milestoneUnlockAllBtn" class="secondary-btn">Unlock All Ready</button>
-          <button id="milestoneSkipBtn" class="secondary-btn">Skip (No XP)</button>
-          <button id="milestoneSkipAllBtn" class="danger-btn">Skip All Ready</button>
+          <button id="milestoneSkipBtn" class="secondary-btn">Skip without claiming XP</button>
+          <button id="milestoneSkipAllBtn" class="danger-btn">Skip all ready milestones</button>
         </div>
       </div>
     </section>
@@ -561,6 +585,6 @@
     </nav>
   </main>
 
-  <script src="app.js?v=20261209-iphone-ux-v5"></script>
+  <script src="app.js?v=20261209-iphone-ux-v6"></script>
 </body>
 </html>

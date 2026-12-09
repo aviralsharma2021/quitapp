@@ -605,6 +605,80 @@ a:focus-visible {
   line-height: 1.45;
 }
 
+.history-details > summary,
+.chart-data-details > summary {
+  min-height: 44px;
+  padding-block: 10px;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.history-details[open] > summary,
+.chart-data-details[open] > summary {
+  margin-bottom: 8px;
+}
+
+.smoking-history-entry {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding-block: 14px;
+  border-bottom: 1px solid var(--surface-soft);
+}
+
+.history-entry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.history-entry-actions > button {
+  flex: 1 1 120px;
+  border-radius: 12px;
+}
+
+.data-table-wrap {
+  overflow-x: auto;
+}
+
+.nicotine-data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.nicotine-data-table caption {
+  text-align: start;
+  color: var(--muted);
+  padding-block: 8px;
+}
+
+.nicotine-data-table th,
+.nicotine-data-table td {
+  padding: 10px 6px;
+  text-align: start;
+  border-bottom: 1px solid var(--surface-soft);
+  overflow-wrap: anywhere;
+}
+
+.nicotine-data-table th {
+  color: var(--text);
+}
+
+#customPatchList,
+#smokingHistoryList,
+#nrtLogList,
+.patch-strip-card {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+input[aria-invalid="true"] {
+  border-color: var(--danger, #b44545);
+  outline: 1px solid var(--danger, #b44545);
+}
+
 .timeline {
   display: grid;
   gap: 10px;
