@@ -104,8 +104,10 @@
           </div>
         </div>
         <div class="hero-metrics">
-          <p class="small-label">SMOKE/VAPE FREE</p>
+          <p class="small-label">QUIT JOURNEY</p>
           <p id="timeClean" class="timer">00:00:00</p>
+          <p class="small-label" style="margin-top:9px;">CURRENT SMOKE-FREE STREAK</p>
+          <p id="lastSmokeTimer" class="timer" style="font-size:clamp(1.05rem,4vw,1.6rem);">00:00:00</p>
           <div class="hero-row">
             <span id="xpText">0 XP</span>
             <span id="trustScore">Trust 50</span>
@@ -311,9 +313,13 @@
           <h2>Profile Setup</h2>
           <button id="closeProfile" class="chip-btn">Done</button>
         </div>
-        <label>Quit date/time
+        <label>Original quit date/time (preserved after slips)
           <input id="quitDateInput" type="datetime-local" />
         </label>
+        <label>Last cigarette after quitting (optional)
+          <input id="lastSmokeAtInput" type="datetime-local" />
+        </label>
+        <p class="subtle">A slip keeps your original quit journey but updates the current smoke-free streak. If you logged a slip in an older app version, enter the actual last-cigarette time here.</p>
         <label>Product
           <select id="productTypeInput">
             <option value="cigarettes">Cigarettes</option>
@@ -351,6 +357,15 @@
         <p id="baselineEstimateText" class="subtle">Estimated baseline nicotine: 0 mg/day</p>
         <p class="subtle">Configure and log NRT in the Crave tab.</p>
         <button id="saveProfile" class="primary-btn">Save Profile</button>
+        <section class="card" style="margin-top:12px;">
+          <h3>Local progress backup</h3>
+          <p class="subtle">Progress stays in this browser. Export a private JSON backup before changing phones, clearing site data, or restoring another backup.</p>
+          <div class="rescue-actions">
+            <button id="backupExport" class="secondary-btn" type="button">Export backup</button>
+            <button id="backupImport" class="secondary-btn" type="button">Restore backup</button>
+            <input id="backupFileInput" type="file" accept=".json,application/json" hidden />
+          </div>
+        </section>
         <button id="resetProgress" class="danger-btn">Reset Progress</button>
       </div>
 	    </section>
@@ -465,6 +480,6 @@
     </nav>
   </main>
 
-  <script src="app.js?v=20260406-onboarding-gate"></script>
+  <script src="app.js?v=20261209-quit-tracking"></script>
 </body>
 </html>
