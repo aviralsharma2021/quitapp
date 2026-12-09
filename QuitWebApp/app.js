@@ -42,6 +42,7 @@ const DEFAULT_STATE = {
   titleTokens: 0,
   dailyRecords: {},
   smokeLogByDay: {},
+  smokeEvents: [],
   dailyActionLog: {},
   lastWeeklyReviewDate: getTodayKey(),
   dailyNicotineHistory: {},
@@ -384,6 +385,13 @@ const el = {
   nrtSheet: document.getElementById("nrtSheet"),
   nrtLogSheet: document.getElementById("nrtLogSheet"),
   nrtHistorySheet: document.getElementById("nrtHistorySheet"),
+  slipSheet: document.getElementById("slipSheet"),
+  closeSlip: document.getElementById("closeSlip"),
+  closeSlipBackdrop: document.getElementById("closeSlipBackdrop"),
+  slipDateTimeInput: document.getElementById("slipDateTimeInput"),
+  slipUseNowBtn: document.getElementById("slipUseNowBtn"),
+  slipCountInput: document.getElementById("slipCountInput"),
+  saveSlipLog: document.getElementById("saveSlipLog"),
   quitDateInput: document.getElementById("quitDateInput"),
   lastSmokeAtInput: document.getElementById("lastSmokeAtInput"),
   backupExport: document.getElementById("backupExport"),
@@ -398,8 +406,12 @@ const el = {
   baselineEstimateText: document.getElementById("baselineEstimateText"),
   resetProgress: document.getElementById("resetProgress"),
   customPatchNameInput: document.getElementById("customPatchNameInput"),
+  nrtLogDateTimeLabel: document.getElementById("nrtLogDateTimeLabel"),
   nrtHistoryDateTimeInput: document.getElementById("nrtHistoryDateTimeInput"),
   nrtHistoryUseNowBtn: document.getElementById("nrtHistoryUseNowBtn"),
+  nrtPatchEndWrap: document.getElementById("nrtPatchEndWrap"),
+  nrtPatchEndDateTimeInput: document.getElementById("nrtPatchEndDateTimeInput"),
+  nrtPatchEndUseNowBtn: document.getElementById("nrtPatchEndUseNowBtn"),
   nrtHistoryTypeSelect: document.getElementById("nrtHistoryTypeSelect"),
   nrtHistoryQuantityInput: document.getElementById("nrtHistoryQuantityInput"),
   nrtHistoryLogBtn: document.getElementById("nrtHistoryLogBtn"),
@@ -407,6 +419,7 @@ const el = {
   quickLogPatch24: document.getElementById("quickLogPatch24"),
   quickLogPatch16: document.getElementById("quickLogPatch16"),
   quickPatchInfo: document.getElementById("quickPatchInfo"),
+  activePatchList: document.getElementById("activePatchList"),
   quickApplyCustomPatchList: document.getElementById("quickApplyCustomPatchList"),
   customPatchHoursInput: document.getElementById("customPatchHoursInput"),
   customPatchMgInput: document.getElementById("customPatchMgInput"),
@@ -500,9 +513,17 @@ function loadState() {
     merged.nicotinePlan = normalizeNicotinePlan(parsed?.nicotinePlan);
     merged.cigaretteStrength = normalizeCigaretteStrength(parsed?.cigaretteStrength);
     merged.smokeLogByDay = normalizeSmokeLogByDay(parsed?.smokeLogByDay);
+    merged.smokeEvents = normalizeSmokeEvents(parsed?.smokeEvents);
     merged.dailyActionLog = normalizeDailyActionLog(parsed?.dailyActionLog);
     merged.lastWeeklyReviewDate = isDayKey(parsed?.lastWeeklyReviewDate) ? parsed.lastWeeklyReviewDate : getTodayKey();
-    merged.lastSmokeAt = Number.isFinite(new Date(parsed?.lastSmokeAt || "").getTime()) ? new Date(parsed.lastSmokeAt).toISOString() : "";
+    const savedLastSmokeMs = new Date(parsed?.lastSmokeAt || "").getTime();
+    const latestSmokeEventMs = merged.smokeEvents.reduce((latest, event) => {
+      const eventMs = new Date(event.timestamp).getTime();
+      if (!Number.isFinite(eventMs)) return latest;
+      return Number.isFinite(latest) ? Math.max(latest, eventMs) : eventMs;
+    }, NaN);
+    const lastSmokeMs = [savedLastSmokeMs, latestSmokeEventMs].filter(Number.isFinite).reduce((latest, value) => Math.max(latest, value), NaN);
+    merged.lastSmokeAt = Number.isFinite(lastSmokeMs) ? new Date(lastSmokeMs).toISOString() : "";
     merged.milestoneClaimedAt = normalizeMilestoneClaimedAt(parsed?.milestoneClaimedAt);
     merged.milestoneClaimedXP = normalizeMilestoneClaimedXP(parsed?.milestoneClaimedXP);
     merged.nrtMode = merged.nrtMode === "config" ? "config" : "log";
@@ -612,6 +633,12 @@ function normalizeNRTLogs(rawLogs) {
       const patchProfileId = log?.patchProfileId ? String(log.patchProfileId) : "";
       const patchHours = Math.max(0, Math.round(Number(log?.patchHours || 0)));
       const patchLabel = log?.patchLabel ? String(log.patchLabel) : "";
+      const removedCandidate = new Date(log?.removedAt || "");
+      const removedAt = isPatchProduct(product)
+        && Number.isFinite(removedCandidate.getTime())
+        && removedCandidate.getTime() >= timestamp.getTime()
+        ? removedCandidate.toISOString()
+        : "";
 
       return {
         id,
@@ -622,7 +649,24 @@ function normalizeNRTLogs(rawLogs) {
         cost,
         patchProfileId,
         patchHours,
-        patchLabel
+        patchLabel,
+        removedAt
+      };
+    })
+    .filter(Boolean);
+}
+
+function normalizeSmokeEvents(rawEvents) {
+  if (!Array.isArray(rawEvents)) return [];
+  return rawEvents
+    .map((event, idx) => {
+      const timestamp = new Date(event?.timestamp || "");
+      if (!Number.isFinite(timestamp.getTime())) return null;
+      const count = Math.max(1, Math.min(200, Math.round(Number(event?.count || 1))));
+      return {
+        id: event?.id ? String(event.id) : `smoke-${timestamp.getTime()}-${idx}`,
+        timestamp: timestamp.toISOString(),
+        count
       };
     })
     .filter(Boolean);
@@ -847,14 +891,73 @@ function getLogDayKey(log) {
   return Number.isFinite(timestamp.getTime()) ? localDayKey(timestamp) : "";
 }
 
+function getLocalDayBounds(dayKey) {
+  if (!isDayKey(dayKey)) return null;
+  const [year, month, day] = dayKey.split("-").map(Number);
+  const start = new Date(year, month - 1, day, 0, 0, 0, 0);
+  const end = new Date(year, month - 1, day + 1, 0, 0, 0, 0);
+  return { startMs: start.getTime(), endMs: end.getTime() };
+}
+
+function getPatchNominalHours(log) {
+  const configured = Math.max(0, Number(log?.patchHours || 0));
+  if (configured > 0) return configured;
+  if (log?.product === "patch16") return 16;
+  return 24;
+}
+
+function getPatchWearEndMs(log, nowMs = getNow()) {
+  const startMs = new Date(log?.timestamp || "").getTime();
+  if (!Number.isFinite(startMs)) return NaN;
+  const nominalEndMs = startMs + getPatchNominalHours(log) * 3600000;
+  const removedMs = new Date(log?.removedAt || "").getTime();
+  const observedEndMs = Number.isFinite(removedMs) ? Math.max(startMs, removedMs) : Math.max(startMs, nowMs);
+  return Math.min(nominalEndMs, observedEndMs);
+}
+
+function getPatchWearHoursForDay(log, dayKey, nowMs = getNow()) {
+  if (!isPatchLog(log)) return 0;
+  const bounds = getLocalDayBounds(dayKey);
+  const startMs = new Date(log?.timestamp || "").getTime();
+  const endMs = getPatchWearEndMs(log, nowMs);
+  if (!bounds || !Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return 0;
+  const overlapMs = Math.max(0, Math.min(endMs, bounds.endMs) - Math.max(startMs, bounds.startMs));
+  return overlapMs / 3600000;
+}
+
+function getRawNicotineForLogOnDay(log, dayKey, nowMs = getNow()) {
+  const raw = Math.max(0, Number(log?.nicotineMg || 0));
+  if (!isPatchLog(log)) return getLogDayKey(log) === dayKey ? raw : 0;
+  const nominalHours = Math.max(1, getPatchNominalHours(log));
+  return raw * Math.min(1, getPatchWearHoursForDay(log, dayKey, nowMs) / nominalHours);
+}
+
+function getEffectiveNicotineForLogOnDay(log, dayKey, nowMs = getNow()) {
+  const product = NRT_PRODUCTS.includes(log?.product) ? log.product : "gum";
+  const factor = Number(NRT_EFFECTIVE_FACTOR[product] || 1);
+  return getRawNicotineForLogOnDay(log, dayKey, nowMs) * factor;
+}
+
+function getSmokingNicotineMgPerUnit() {
+  const strength = normalizeCigaretteStrength(state.cigaretteStrength);
+  const cigaretteMg = Number(CIGARETTE_STRENGTH_NICOTINE_MG[strength] || CIGARETTE_STRENGTH_NICOTINE_MG.medium);
+  if (state.productType === "vape") return 1;
+  if (state.productType === "both") return (cigaretteMg + 1) / 2;
+  return cigaretteMg;
+}
+
+function getSmokingNicotineMgForDay(dayKey = getTodayKey()) {
+  const count = Math.max(0, Number(state.smokeLogByDay?.[dayKey] || 0));
+  return count * getSmokingNicotineMgPerUnit();
+}
+
 function getNRTLogTotalsForDay(dayKey = getTodayKey()) {
   let nicotine = 0;
   let cost = 0;
 
   (state.nrtLogs || []).forEach((log) => {
-    if (getLogDayKey(log) !== dayKey) return;
-    nicotine += Math.max(0, Number(log.nicotineMg || 0));
-    cost += Math.max(0, Number(log.cost || 0));
+    nicotine += getRawNicotineForLogOnDay(log, dayKey);
+    if (getLogDayKey(log) === dayKey) cost += Math.max(0, Number(log.cost || 0));
   });
 
   return { nicotine, cost };
@@ -870,8 +973,7 @@ function getEffectiveNicotineForLog(log) {
 function getNRTEffectiveNicotineForDay(dayKey = getTodayKey()) {
   let nicotineEquivalent = 0;
   (state.nrtLogs || []).forEach((log) => {
-    if (getLogDayKey(log) !== dayKey) return;
-    nicotineEquivalent += getEffectiveNicotineForLog(log);
+    nicotineEquivalent += getEffectiveNicotineForLogOnDay(log, dayKey);
   });
   return Math.max(0, nicotineEquivalent);
 }
@@ -903,11 +1005,14 @@ function getCurrentNicotineMg(dayKey = getTodayKey()) {
 }
 
 function getCurrentNicotineEquivalentMg(dayKey = getTodayKey()) {
-  return Math.max(0, getNRTEffectiveNicotineForDay(dayKey));
+  return Math.max(0, getNRTEffectiveNicotineForDay(dayKey) + getSmokingNicotineMgForDay(dayKey));
 }
 
 function hasNicotineLogForDay(dayKey = getTodayKey()) {
-  return (state.nrtLogs || []).some((log) => getLogDayKey(log) === dayKey);
+  return (state.nrtLogs || []).some((log) => {
+    if (!isPatchLog(log)) return getLogDayKey(log) === dayKey;
+    return getLogDayKey(log) === dayKey || getPatchWearHoursForDay(log, dayKey) > 0;
+  });
 }
 
 function getNicotineReductionPct(dayKey = getTodayKey()) {
@@ -920,15 +1025,27 @@ function getNicotineReductionPct(dayKey = getTodayKey()) {
 }
 
 function updateDailyNicotineHistory() {
-  const logTotals = {};
+  const dayKeys = new Set(Object.keys(state.smokeLogByDay || {}).filter(isDayKey));
   (state.nrtLogs || []).forEach((log) => {
-    const day = getLogDayKey(log);
-    if (!day) return;
-    logTotals[day] = (Number(logTotals[day]) || 0) + getEffectiveNicotineForLog(log);
+    const startDay = getLogDayKey(log);
+    if (!startDay) return;
+    dayKeys.add(startDay);
+    if (!isPatchLog(log)) return;
+    const endMs = getPatchWearEndMs(log);
+    const endDay = Number.isFinite(endMs) ? localDayKey(new Date(endMs)) : startDay;
+    let day = startDay;
+    for (let idx = 0; idx < 5 && day <= endDay; idx += 1) {
+      dayKeys.add(day);
+      day = addDaysToDayKey(day, 1);
+    }
   });
-  // This history is derived from actual logs. Rebuilding it prevents a missing
-  // log from being persisted and graphed as a measured zero-nicotine day.
-  state.dailyNicotineHistory = logTotals;
+  const totals = {};
+  dayKeys.forEach((dayKey) => {
+    if (hasNicotineLogForDay(dayKey) || getSmokingNicotineMgForDay(dayKey) > 0) {
+      totals[dayKey] = getCurrentNicotineEquivalentMg(dayKey);
+    }
+  });
+  state.dailyNicotineHistory = totals;
 }
 
 function getRecentNicotineTrendMgPerDay() {
@@ -1452,8 +1569,9 @@ function logResistedCraving() {
   saveState();
 }
 
-function recordSmokeForToday(count = 1) {
-  const day = getTodayKey();
+function recordSmokeAt(timestampISO, count = 1) {
+  const timestamp = new Date(timestampISO);
+  const day = Number.isFinite(timestamp.getTime()) ? localDayKey(timestamp) : getTodayKey();
   const safeCount = Math.max(1, Math.round(Number(count) || 1));
   state.smokeLogByDay[day] = Math.max(0, Number(state.smokeLogByDay[day] || 0)) + safeCount;
 }
@@ -1531,12 +1649,58 @@ function runWeeklySmokingReviewIfDue() {
   return summaries;
 }
 
-function logSlip() {
-  state.slips += 1;
-  state.lastSmokeAt = new Date().toISOString();
-  recordSmokeForToday(1);
+function setSlipDateTimeToNow() {
+  if (el.slipDateTimeInput) el.slipDateTimeInput.value = toDatetimeLocal(new Date().toISOString());
+}
 
-  let summary = "Slip logged for today.";
+function openSlipSheet() {
+  if (!el.slipSheet) return;
+  setSlipDateTimeToNow();
+  if (el.slipCountInput) el.slipCountInput.value = "1";
+  el.slipSheet.classList.remove("hidden");
+  el.slipSheet.setAttribute("aria-hidden", "false");
+}
+
+function closeSlipSheet() {
+  if (!el.slipSheet) return;
+  el.slipSheet.classList.add("hidden");
+  el.slipSheet.setAttribute("aria-hidden", "true");
+}
+
+function saveSlipLogEntry() {
+  const timestamp = new Date(el.slipDateTimeInput?.value || "");
+  const count = Math.round(Number(el.slipCountInput?.value || 0));
+  const quitMs = getQuitDateMs();
+  if (!Number.isFinite(timestamp.getTime()) || timestamp.getTime() > Date.now()) {
+    showFeedback("Enter a valid past smoking time.");
+    return null;
+  }
+  if (Number.isFinite(quitMs) && timestamp.getTime() < quitMs) {
+    showFeedback("A slip must be after your original quit date.");
+    return null;
+  }
+  if (!Number.isFinite(count) || count < 1 || count > 200) {
+    showFeedback("Enter how many you smoked, from 1 to 200.");
+    return null;
+  }
+
+  const timestampISO = timestamp.toISOString();
+  if (!Array.isArray(state.smokeEvents)) state.smokeEvents = [];
+  state.smokeEvents.push({
+    id: `smoke-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`,
+    timestamp: timestampISO,
+    count
+  });
+  if (state.smokeEvents.length > 500) state.smokeEvents = state.smokeEvents.slice(-500);
+  state.slips += 1;
+  const previousLastMs = new Date(state.lastSmokeAt || "").getTime();
+  const latestMs = Number.isFinite(previousLastMs) ? Math.max(previousLastMs, timestamp.getTime()) : timestamp.getTime();
+  state.lastSmokeAt = new Date(latestMs).toISOString();
+  recordSmokeAt(timestampISO, count);
+  updateDailyNicotineHistory();
+  closeSlipSheet();
+
+  let summary = `Logged ${count} at ${timestamp.toLocaleString()}.`;
   if (state.streakShields > 0) {
     state.streakShields -= 1;
     summary += " Shield used, so no immediate hard reset.";
@@ -1565,6 +1729,7 @@ function logSlip() {
   saveState();
   renderAll();
   showFeedback(summary);
+  return state.smokeEvents[state.smokeEvents.length - 1];
 }
 
 function wireTabs() {
@@ -1640,12 +1805,22 @@ function validateBackupPayload(payload, nowMs = Date.now()) {
     throw new Error("Last cigarette date cannot be before the original quit date.");
   }
 
-  const arrayKeys = ["customPatchProfiles", "nrtLogs"];
+  const arrayKeys = ["customPatchProfiles", "nrtLogs", "smokeEvents"];
   arrayKeys.forEach((key) => {
     if (Object.prototype.hasOwnProperty.call(incoming, key) && !Array.isArray(incoming[key])) {
       throw new Error(`Invalid ${key} data.`);
     }
   });
+
+  if (Array.isArray(incoming.smokeEvents)) {
+    incoming.smokeEvents.forEach((event) => {
+      const eventMs = new Date(event?.timestamp || "").getTime();
+      const count = Number(event?.count);
+      if (!Number.isFinite(eventMs) || eventMs > nowMs) throw new Error("Invalid smoking event date.");
+      if (Number.isFinite(quitMs) && eventMs < quitMs) throw new Error("Smoking event cannot be before the original quit date.");
+      if (!Number.isFinite(count) || count < 1 || count > 200) throw new Error("Invalid smoking event count.");
+    });
+  }
 
   const recordKeys = [
     "nrtConfigs", "nicotinePlan", "dailyRecords", "smokeLogByDay", "dailyActionLog",
@@ -2020,6 +2195,7 @@ function clearProgressForFreshRun() {
   state.titleTokens = 0;
   state.dailyRecords = {};
   state.smokeLogByDay = {};
+  state.smokeEvents = [];
   state.dailyActionLog = {};
   state.lastWeeklyReviewDate = getTodayKey();
   state.dailyNicotineHistory = {};
@@ -2177,6 +2353,7 @@ function hydrateNRTControls() {
   populateNRTHistoryTypeOptions();
   syncNRTHistoryQuantityInput();
   renderQuickPatchActions();
+  renderActivePatchList();
   renderQuickApplyCustomPatchList();
   renderCustomPatchList();
   renderNRTLogList();
@@ -2187,10 +2364,17 @@ function setNRTLogDateTimeToNow() {
   el.nrtHistoryDateTimeInput.value = toDatetimeLocal(new Date().toISOString());
 }
 
+function setNRTPatchEndDateTimeToNow() {
+  if (!el.nrtPatchEndDateTimeInput) return;
+  el.nrtPatchEndDateTimeInput.value = toDatetimeLocal(new Date().toISOString());
+}
+
 function syncNRTHistoryQuantityInput() {
   if (!el.nrtHistoryQuantityInput) return;
   const selectedType = String(el.nrtHistoryTypeSelect?.value || "");
   const isPatchType = selectedType.startsWith("custom:") || isPatchProduct(selectedType);
+  if (el.nrtLogDateTimeLabel) el.nrtLogDateTimeLabel.textContent = isPatchType ? "Patch start time" : "Log date/time";
+  if (el.nrtPatchEndWrap) el.nrtPatchEndWrap.hidden = !isPatchType;
   if (isPatchType) {
     el.nrtHistoryQuantityInput.value = "1";
     el.nrtHistoryQuantityInput.disabled = true;
@@ -2210,6 +2394,26 @@ function getSelectedNRTLogTimestampISO() {
     return new Date().toISOString();
   }
   return parsed.toISOString();
+}
+
+function getSelectedPatchRemovalISO(startISO) {
+  const raw = String(el.nrtPatchEndDateTimeInput?.value || "").trim();
+  if (!raw) return "";
+  const removed = new Date(raw);
+  const start = new Date(startISO);
+  if (!Number.isFinite(removed.getTime())) {
+    showFeedback("Enter a valid patch removal time.");
+    return null;
+  }
+  if (removed.getTime() < start.getTime()) {
+    showFeedback("Patch removal must be after the start time.");
+    return null;
+  }
+  if (removed.getTime() > Date.now()) {
+    showFeedback("Patch removal cannot be in the future.");
+    return null;
+  }
+  return removed.toISOString();
 }
 
 function populateNRTHistoryTypeOptions() {
@@ -2317,7 +2521,7 @@ function applyCustomPatchProfile(profileId) {
   }
 
   const unitCost = getCustomPatchUnitCost(profile);
-  const timestampISO = getSelectedNRTLogTimestampISO();
+  const timestampISO = new Date().toISOString();
   const log = logNRTUsage("patchCustom", 1, {
     nicotineMg: profile.mgPerUnit,
     cost: unitCost,
@@ -2326,7 +2530,7 @@ function applyCustomPatchProfile(profileId) {
     patchHours: profile.hours,
     patchLabel: getCustomPatchLabel(profile)
   });
-  showFeedback(`${getCustomPatchLabel(profile)} applied. Nicotine +${log.nicotineMg.toFixed(1)} mg.`);
+  showFeedback(`${getCustomPatchLabel(profile)} started. Remove it in the active patch card when you take it off.`);
   return log;
 }
 
@@ -2356,6 +2560,12 @@ function createNRTUsageLog(product, quantity, options = {}) {
   const overrideCost = Number(options.cost);
   const timestampCandidate = options.timestampISO ? new Date(options.timestampISO) : new Date();
   const timestampISO = Number.isFinite(timestampCandidate.getTime()) ? timestampCandidate.toISOString() : new Date().toISOString();
+  const removedCandidate = new Date(options.removedAt || "");
+  const removedAt = isPatchProduct(safeProduct)
+    && Number.isFinite(removedCandidate.getTime())
+    && removedCandidate.getTime() >= timestampCandidate.getTime()
+    ? removedCandidate.toISOString()
+    : "";
   const log = {
     id: `log-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`,
     timestamp: timestampISO,
@@ -2365,7 +2575,8 @@ function createNRTUsageLog(product, quantity, options = {}) {
     cost: Number((Number.isFinite(overrideCost) ? overrideCost : safeQuantity * unitCost).toFixed(2)),
     patchProfileId: options.patchProfileId ? String(options.patchProfileId) : "",
     patchHours: Math.max(0, Math.round(Number(options.patchHours || 0))),
-    patchLabel: options.patchLabel ? String(options.patchLabel) : ""
+    patchLabel: options.patchLabel ? String(options.patchLabel) : "",
+    removedAt
   };
   return log;
 }
@@ -2403,6 +2614,13 @@ function saveNRTUsageLog() {
   const selectedType = String(el.nrtHistoryTypeSelect?.value || "gum");
   const quantityInput = Math.max(1, Math.round(Number(el.nrtHistoryQuantityInput?.value || 1)));
   const timestampISO = getSelectedNRTLogTimestampISO();
+  if (new Date(timestampISO).getTime() > Date.now()) {
+    showFeedback("NRT start time cannot be in the future.");
+    return null;
+  }
+  const selectedIsPatch = selectedType.startsWith("custom:") || isPatchProduct(selectedType);
+  const removedAt = selectedIsPatch ? getSelectedPatchRemovalISO(timestampISO) : "";
+  if (removedAt === null) return null;
 
   if (selectedType.startsWith("custom:")) {
     const profileId = selectedType.slice("custom:".length);
@@ -2418,6 +2636,7 @@ function saveNRTUsageLog() {
       nicotineMg: profile.mgPerUnit,
       cost: unitCost,
       timestampISO,
+      removedAt,
       patchProfileId: profile.id,
       patchHours: profile.hours,
       patchLabel: getCustomPatchLabel(profile)
@@ -2435,10 +2654,18 @@ function saveNRTUsageLog() {
     if (!proceed) return null;
   }
 
-  const log = logNRTUsage(product, quantity, { timestampISO });
+  const log = logNRTUsage(product, quantity, {
+    timestampISO,
+    removedAt,
+    patchHours: product === "patch16" ? 16 : (product === "patch24" ? 24 : 0)
+  });
   if (el.nrtHistoryQuantityInput) el.nrtHistoryQuantityInput.value = "1";
+  if (el.nrtPatchEndDateTimeInput) el.nrtPatchEndDateTimeInput.value = "";
   closeNRTLogSheet();
-  showFeedback(`${getNRTProductLabel(product)} logged (${quantity} unit${quantity === 1 ? "" : "s"}) at ${new Date(log.timestamp).toLocaleString()}.`);
+  const patchEndText = isPatchProduct(product) && log.removedAt
+    ? `, removed ${new Date(log.removedAt).toLocaleString()}`
+    : "";
+  showFeedback(`${getNRTProductLabel(product)} logged (${quantity} unit${quantity === 1 ? "" : "s"}) at ${new Date(log.timestamp).toLocaleString()}${patchEndText}.`);
   return log;
 }
 
@@ -2457,6 +2684,69 @@ function undoLastNRTLog() {
 function isPatchLog(log) {
   if (!log) return false;
   return ["patch24", "patch16", "patchCustom"].includes(String(log.product || ""));
+}
+
+function isPatchActive(log, nowMs = getNow()) {
+  if (!isPatchLog(log) || log.removedAt) return false;
+  const startMs = new Date(log.timestamp || "").getTime();
+  if (!Number.isFinite(startMs) || startMs > nowMs) return false;
+  return nowMs < startMs + getPatchNominalHours(log) * 3600000;
+}
+
+function getPatchWearStatusText(log, nowMs = getNow()) {
+  const startMs = new Date(log?.timestamp || "").getTime();
+  const endMs = getPatchWearEndMs(log, nowMs);
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return "Wear time unavailable";
+  const wornHours = Math.max(0, (endMs - startMs) / 3600000);
+  if (log.removedAt) {
+    return `Removed ${new Date(log.removedAt).toLocaleString()} • ${wornHours.toFixed(1)}h worn`;
+  }
+  if (isPatchActive(log, nowMs)) return `Active • ${wornHours.toFixed(1)}h worn`;
+  return `Nominal ${getPatchNominalHours(log)}h course complete`;
+}
+
+function removePatchLog(logId, removedAtISO = new Date().toISOString()) {
+  const log = (state.nrtLogs || []).find((entry) => String(entry.id) === String(logId));
+  if (!log || !isPatchLog(log)) return false;
+  const startMs = new Date(log.timestamp || "").getTime();
+  const removedMs = new Date(removedAtISO).getTime();
+  if (!Number.isFinite(startMs) || !Number.isFinite(removedMs) || removedMs < startMs) {
+    showFeedback("Patch removal time must be after its start time.");
+    return false;
+  }
+  log.removedAt = new Date(removedMs).toISOString();
+  updateDailyNicotineHistory();
+  lastNRTLogListSignature = "";
+  saveState();
+  renderAll();
+  showFeedback(`Patch removed. Today's nicotine estimate now reflects ${getPatchWearStatusText(log, removedMs)}.`);
+  return true;
+}
+
+function renderActivePatchList() {
+  if (!el.activePatchList) return;
+  const active = [...(state.nrtLogs || [])]
+    .filter((log) => isPatchActive(log))
+    .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+  if (!active.length) {
+    el.activePatchList.innerHTML = "";
+    return;
+  }
+  el.activePatchList.innerHTML = active.map((log) => {
+    const label = log.product === "patchCustom"
+      ? (log.patchLabel || "Custom Patch")
+      : getNRTProductLabel(log.product);
+    const todayMg = getRawNicotineForLogOnDay(log, getTodayKey());
+    return `
+      <article class="active-patch-card">
+        <div>
+          <p class="mile-title">${label}</p>
+          <p class="patch-strip-meta">${getPatchWearStatusText(log)} • ${todayMg.toFixed(1)} mg estimated today</p>
+        </div>
+        <button class="secondary-btn" type="button" data-remove-patch-log-id="${log.id}">Remove now</button>
+      </article>
+    `;
+  }).join("");
 }
 
 function getPatchShortcutConfigFromLog(log) {
@@ -2526,10 +2816,13 @@ function logQuickPatch(product) {
     el.nrtHistoryTypeSelect.value = safeProduct;
     syncNRTHistoryQuantityInput();
   }
-  const timestampISO = getSelectedNRTLogTimestampISO();
-  const log = logNRTUsage(safeProduct, 1, { timestampISO });
+  const timestampISO = new Date().toISOString();
+  const log = logNRTUsage(safeProduct, 1, {
+    timestampISO,
+    patchHours: safeProduct === "patch16" ? 16 : 24
+  });
   const label = getNRTProductLabel(safeProduct);
-  showFeedback(`${label} applied at ${new Date(log.timestamp).toLocaleString()}. Nicotine +${log.nicotineMg.toFixed(1)} mg.`);
+  showFeedback(`${label} started at ${new Date(log.timestamp).toLocaleString()}. Remove it in the active patch card when you take it off.`);
   return log;
 }
 
@@ -2617,7 +2910,7 @@ function renderNRTLogList() {
     return;
   }
 
-  const signature = sorted.map((log) => `${log.id}:${log.timestamp}:${log.product}:${log.quantity}:${log.nicotineMg}`).join("|");
+  const signature = sorted.map((log) => `${log.id}:${log.timestamp}:${log.removedAt || ""}:${log.product}:${log.quantity}:${log.nicotineMg}`).join("|");
   if (signature === lastNRTLogListSignature && el.nrtLogList.childElementCount) return;
   lastNRTLogListSignature = signature;
 
@@ -2632,11 +2925,10 @@ function renderNRTLogList() {
     const dayKey = getLogDayKey(log);
     let group = groups.find((entry) => entry.dayKey === dayKey);
     if (!group) {
-      group = { dayKey, logs: [], nicotine: 0 };
+      group = { dayKey, logs: [], nicotine: getNRTLogTotalsForDay(dayKey).nicotine };
       groups.push(group);
     }
     group.logs.push(log);
-    group.nicotine += Math.max(0, Number(log.nicotineMg || 0));
   });
 
   el.nrtLogList.innerHTML = "";
@@ -2677,16 +2969,26 @@ function renderNRTLogList() {
             ? (log.patchLabel || `${Math.max(0, Number(log.patchHours || 0)) || "?"}h Patch`)
             : getNRTProductLabel(log.product);
           const when = new Date(log.timestamp);
+          const patch = isPatchLog(log);
+          const timeText = patch
+            ? `Started ${when.toLocaleString()} • ${getPatchWearStatusText(log)}`
+            : when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+          const nicotineForDay = getRawNicotineForLogOnDay(log, group.dayKey);
+          const removeButton = patch && isPatchActive(log)
+            ? `<button class="secondary-btn log-entry-remove" type="button" data-remove-patch-log-id="${log.id}">Remove now</button>`
+            : "";
           return `
             <div class="log-entry-swipe" data-log-id="${log.id}">
               <button class="log-entry-delete" data-delete-nrt-log-id="${log.id}">Delete</button>
               <div class="log-entry-surface">
                 <div class="log-entry-main">
                   <p class="mile-title">${productLabel} x${log.quantity}</p>
-                  <p class="log-entry-time">${when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</p>
+                  <p class="log-entry-time">${timeText}</p>
+                  ${removeButton}
                 </div>
                 <div class="log-entry-value">
-                  <div>${log.nicotineMg.toFixed(1)} mg</div>
+                  <div>${nicotineForDay.toFixed(1)} mg</div>
+                  ${patch ? `<div class="log-entry-time">that day</div>` : ""}
                 </div>
               </div>
             </div>
@@ -2792,13 +3094,11 @@ function applyExampleNicotinePlan() {
 }
 
 function getActualNicotineByDayMap() {
-  const map = {};
-  (state.nrtLogs || []).forEach((log) => {
-    const day = getLogDayKey(log);
-    if (!day) return;
-    map[day] = (Number(map[day]) || 0) + Math.max(0, Number(log.nicotineMg || 0));
-  });
-  return map;
+  return Object.fromEntries(
+    Object.entries(state.dailyNicotineHistory || {})
+      .filter(([dayKey, value]) => isDayKey(dayKey) && Number.isFinite(Number(value)))
+      .map(([dayKey, value]) => [dayKey, Math.max(0, Number(value))])
+  );
 }
 
 function getPlannedNicotineByDayMap() {
@@ -3009,6 +3309,7 @@ function renderNicotineTrendChart() {
 function wireNRTConfigActions() {
   if (el.nrtHistoryLogBtn) el.nrtHistoryLogBtn.addEventListener("click", saveNRTUsageLog);
   if (el.nrtHistoryUseNowBtn) el.nrtHistoryUseNowBtn.addEventListener("click", setNRTLogDateTimeToNow);
+  if (el.nrtPatchEndUseNowBtn) el.nrtPatchEndUseNowBtn.addEventListener("click", setNRTPatchEndDateTimeToNow);
   if (el.nrtHistoryTypeSelect) el.nrtHistoryTypeSelect.addEventListener("change", syncNRTHistoryQuantityInput);
   if (el.undoLastNRTLog) el.undoLastNRTLog.addEventListener("click", undoLastNRTLog);
   if (el.quickLogPatch24) {
@@ -3035,6 +3336,14 @@ function wireNRTConfigActions() {
   }
 
   if (el.saveCustomPatch) el.saveCustomPatch.addEventListener("click", saveCustomPatchProfile);
+  if (el.activePatchList) {
+    el.activePatchList.addEventListener("click", (event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
+      const logId = target.dataset.removePatchLogId;
+      if (logId) removePatchLog(logId);
+    });
+  }
   if (el.customPatchList) {
     el.customPatchList.addEventListener("click", (event) => {
       const target = event.target;
@@ -3062,6 +3371,13 @@ function wireNRTConfigActions() {
     el.nrtLogList.addEventListener("click", (event) => {
       const target = event.target;
       if (!(target instanceof HTMLElement)) return;
+      const removePatchId = target.dataset.removePatchLogId;
+      if (removePatchId) {
+        event.preventDefault();
+        event.stopPropagation();
+        removePatchLog(removePatchId);
+        return;
+      }
       const deleteId = target.dataset.deleteNrtLogId;
       if (!deleteId) return;
       event.preventDefault();
@@ -3389,7 +3705,11 @@ function wireMilestoneActions() {
 function wireCravingActions() {
   document.getElementById("startRescue").addEventListener("click", startRescue);
   document.getElementById("logResisted").addEventListener("click", logResistedCraving);
-  document.getElementById("logSlip").addEventListener("click", logSlip);
+  document.getElementById("logSlip").addEventListener("click", openSlipSheet);
+  if (el.closeSlip) el.closeSlip.addEventListener("click", closeSlipSheet);
+  if (el.closeSlipBackdrop) el.closeSlipBackdrop.addEventListener("click", closeSlipSheet);
+  if (el.slipUseNowBtn) el.slipUseNowBtn.addEventListener("click", setSlipDateTimeToNow);
+  if (el.saveSlipLog) el.saveSlipLog.addEventListener("click", saveSlipLogEntry);
 
   document.querySelectorAll(".trigger").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -3642,13 +3962,14 @@ function renderAll() {
   el.moneySaved.textContent = formatMoney(getMoneySaved());
   el.nrtSpent.textContent = formatMoney(getNRTSpent());
   if (el.netSavings) el.netSavings.textContent = formatMoney(getMoneySaved() - getNRTSpent());
-  if (el.nicotineToday) el.nicotineToday.textContent = `${getCurrentNicotineMg().toFixed(1)} mg`;
+  if (el.nicotineToday) el.nicotineToday.textContent = `~${getCurrentNicotineEquivalentMg().toFixed(1)} mg`;
   const reduction = getNicotineReductionPct();
   el.nicotineReduction.textContent = reduction == null ? "NRT not logged" : `~${Math.round(reduction)}%`;
   if (el.nrtQuickSummary) {
     const dayTotals = getNRTLogTotalsForDay();
-    const todayLogCount = (state.nrtLogs || []).filter((log) => getLogDayKey(log) === getTodayKey()).length;
-    el.nrtQuickSummary.textContent = `Today: ${dayTotals.nicotine.toFixed(1)} mg logged • ${todayLogCount} log${todayLogCount === 1 ? "" : "s"}.`;
+    const smokingMg = getSmokingNicotineMgForDay();
+    const totalEquivalent = getCurrentNicotineEquivalentMg();
+    el.nrtQuickSummary.textContent = `Today: ~${totalEquivalent.toFixed(1)} mg estimated • ${dayTotals.nicotine.toFixed(1)} mg NRT label delivery • ${smokingMg.toFixed(1)} mg from logged smoking.`;
   }
   if (el.nrtConfigNote) {
     const effective = getCurrentNicotineEquivalentMg();
@@ -3672,9 +3993,12 @@ function renderAll() {
     }
 
     const hasNRT = hasNicotineLogForDay();
+    const smokingMg = getSmokingNicotineMgForDay();
     el.nrtConfigNote.textContent = hasNRT
-      ? `Logged NRT label strength: ${getCurrentNicotineMg().toFixed(1)} mg. Estimated daily nicotine comparison: ~${effective.toFixed(1)} mg (not a blood-level measurement). Smoking baseline estimate: ${baseline.toFixed(1)} mg/day. ${configText}`
-      : "No NRT use logged today: nicotine exposure unknown, not zero. Add your patch or other NRT log.";
+      ? `Logged NRT label delivery so far: ${getCurrentNicotineMg().toFixed(1)} mg. Combined daily estimate, including logged smoking: ~${effective.toFixed(1)} mg (not a blood-level measurement). Smoking baseline estimate: ${baseline.toFixed(1)} mg/day. ${configText}`
+      : smokingMg > 0
+        ? `Logged smoking estimate: ${smokingMg.toFixed(1)} mg. No NRT use is logged today, so the combined nicotine total may be incomplete. ${configText}`
+        : "No NRT or smoking use logged today: nicotine exposure unknown, not zero. Add your patch, other NRT, or smoking entry.";
   }
   el.cigsAvoided.textContent = Math.floor(getCigsAvoided()).toLocaleString();
   el.cravingsResisted.textContent = state.cravingsResisted.toLocaleString();
@@ -3686,6 +4010,7 @@ function renderAll() {
   renderQuests();
   renderMilestones();
   renderQuickPatchActions();
+  renderActivePatchList();
   renderCustomPatchList();
   renderNRTLogList();
   renderNicotineTrendChart();

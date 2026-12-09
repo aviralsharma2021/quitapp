@@ -204,7 +204,7 @@
 
         <div class="rescue-actions">
           <button id="logResisted" class="secondary-btn">Log "I resisted" (+XP)</button>
-          <button id="logSlip" class="danger-btn">Log slip</button>
+          <button id="logSlip" class="danger-btn">Log smoking</button>
         </div>
 
 	        <p id="rescueFeedback" class="feedback"></p>
@@ -232,6 +232,7 @@
 	          <span class="pill">Compact</span>
 	        </div>
 	        <p class="subtle">Quick-apply saved patches here. Open sheets only when you want to log, review, or edit history.</p>
+	        <div id="activePatchList" class="active-patch-list"></div>
 	        <div class="quick-patch-grid nrt-card-actions">
 	          <button id="openNRTLogSheet" class="primary-btn">Log NRT</button>
 	          <button id="openNRTHistorySheet" class="secondary-btn">History</button>
@@ -370,6 +371,25 @@
       </div>
 	    </section>
 
+      <section id="slipSheet" class="sheet hidden" aria-hidden="true">
+        <div class="sheet-backdrop" id="closeSlipBackdrop"></div>
+        <div class="sheet-card">
+          <div class="section-head">
+            <h2>Log Smoking</h2>
+            <button id="closeSlip" class="chip-btn">Done</button>
+          </div>
+          <p class="subtle">Enter what actually happened. A past entry updates that local day, while the smoke-free timer always uses your latest recorded smoking time.</p>
+          <label>When did you smoke?
+            <input id="slipDateTimeInput" type="datetime-local" />
+          </label>
+          <button id="slipUseNowBtn" class="secondary-btn" type="button">Use Current Time</button>
+          <label>How many cigarettes or smoking sessions?
+            <input id="slipCountInput" type="number" min="1" max="200" step="1" value="1" />
+          </label>
+          <button id="saveSlipLog" class="danger-btn" type="button">Save Smoking Entry</button>
+        </div>
+      </section>
+
 	    <section id="nrtSheet" class="sheet hidden" aria-hidden="true">
 	      <div class="sheet-backdrop" id="closeNRTBackdrop"></div>
 	      <div class="sheet-card">
@@ -410,7 +430,7 @@
 	        <p class="subtle">Use this for current or backdated entries. Patch entries stay one patch per log to avoid accidental multi-apply mistakes.</p>
 	        <div class="nrt-prod">
 	          <p class="nrt-prod-title">Now or Historical Entry</p>
-	          <label>Log date/time
+	          <label><span id="nrtLogDateTimeLabel">Log date/time</span>
 	            <input id="nrtHistoryDateTimeInput" type="datetime-local" />
 	          </label>
 	          <button id="nrtHistoryUseNowBtn" class="secondary-btn">Use Current Time</button>
@@ -420,6 +440,13 @@
 	          <label>Quantity
 	            <input id="nrtHistoryQuantityInput" type="number" min="1" max="50" step="1" />
 	          </label>
+	          <div id="nrtPatchEndWrap" class="patch-end-fields" hidden>
+	            <label>Patch removal time (optional)
+	              <input id="nrtPatchEndDateTimeInput" type="datetime-local" />
+	            </label>
+	            <button id="nrtPatchEndUseNowBtn" class="secondary-btn" type="button">Use Current Time as Removal</button>
+	            <p class="subtle">Leave blank if the patch is still on. You can remove it later from the active patch card or History.</p>
+	          </div>
 	          <button id="nrtHistoryLogBtn" class="primary-btn">Log Entry</button>
 	          <button id="undoLastNRTLog" class="secondary-btn">Undo Last NRT Log</button>
 	        </div>
@@ -433,7 +460,7 @@
 	          <h2>NRT History</h2>
 	          <button id="closeNRTHistory" class="chip-btn">Done</button>
 	        </div>
-	        <p class="subtle">Swipe an entry left to delete it. History is grouped by day so it stays easy to scan.</p>
+	        <p class="subtle">Patch entries show start, removal, wear time, and that day’s prorated nicotine estimate. Remove an active patch here or swipe left to delete an entry.</p>
 	        <div id="nrtLogList" class="timeline"></div>
 	      </div>
 	    </section>
@@ -480,6 +507,6 @@
     </nav>
   </main>
 
-  <script src="app.js?v=20261209-quit-tracking-v2"></script>
+  <script src="app.js?v=20261209-wear-intervals-v3"></script>
 </body>
 </html>

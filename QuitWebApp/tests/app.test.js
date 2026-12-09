@@ -87,6 +87,13 @@ function loadApp() {
       isDayKey,
       getSmokeFreeStartMs,
       getSmokeFreeElapsedMs,
+      getPatchWearEndMs,
+      getPatchWearHoursForDay,
+      getRawNicotineForLogOnDay,
+      getNRTLogTotalsForDay,
+      getSmokingNicotineMgForDay,
+      getCurrentNicotineEquivalentMg,
+      getActualNicotineByDayMap,
       getNicotineReductionPct,
       getNicotineMilestones,
       updateDailyNicotineHistory,
@@ -142,6 +149,58 @@ test("nicotine history contains logged estimates only", () => {
   assert.deepEqual(api.getState().dailyNicotineHistory, {});
 });
 
+test("prorates a 24-hour patch when it is removed before bed", () => {
+  const api = loadApp();
+  const patch = {
+    id: "patch-evening",
+    timestamp: "2026-12-09T04:00:00.000Z",
+    removedAt: "2026-12-09T18:00:00.000Z",
+    product: "patch24",
+    patchHours: 24,
+    nicotineMg: 21,
+    cost: 0
+  };
+  api.setState({ nrtLogs: [patch] });
+  assert.equal(api.getPatchWearHoursForDay(patch, "2026-12-09"), 14);
+  assert.equal(api.getRawNicotineForLogOnDay(patch, "2026-12-09"), 12.25);
+  assert.equal(api.getNRTLogTotalsForDay("2026-12-09").nicotine, 12.25);
+  assert.equal(api.getCurrentNicotineEquivalentMg("2026-12-09"), 9.1875);
+  api.updateDailyNicotineHistory();
+  assert.equal(api.getActualNicotineByDayMap()["2026-12-09"], 9.1875);
+});
+
+test("splits patch delivery across local calendar days", () => {
+  const api = loadApp();
+  const patch = {
+    id: "patch-overnight",
+    timestamp: "2026-12-09T16:00:00.000Z",
+    removedAt: "2026-12-10T02:00:00.000Z",
+    product: "patch24",
+    patchHours: 24,
+    nicotineMg: 21,
+    cost: 0
+  };
+  api.setState({ nrtLogs: [patch] });
+  assert.equal(api.getPatchWearHoursForDay(patch, "2026-12-09"), 4);
+  assert.equal(api.getPatchWearHoursForDay(patch, "2026-12-10"), 6);
+  assert.equal(api.getRawNicotineForLogOnDay(patch, "2026-12-09"), 3.5);
+  assert.equal(api.getRawNicotineForLogOnDay(patch, "2026-12-10"), 5.25);
+});
+
+test("adds retrospective smoking count to that day's nicotine estimate", () => {
+  const api = loadApp();
+  api.setState({
+    productType: "cigarettes",
+    cigaretteStrength: "medium",
+    smokeLogByDay: { "2026-12-08": 2 },
+    nrtLogs: []
+  });
+  assert.equal(api.getSmokingNicotineMgForDay("2026-12-08"), 2.2);
+  assert.equal(api.getCurrentNicotineEquivalentMg("2026-12-08"), 2.2);
+  api.updateDailyNicotineHistory();
+  assert.equal(api.getState().dailyNicotineHistory["2026-12-08"], 2.2);
+});
+
 test("backup validation restores known fields and rejects inconsistent dates", () => {
   const api = loadApp();
   const quitDate = "2026-12-08T05:15:00.000Z";
@@ -149,9 +208,17 @@ test("backup validation restores known fields and rejects inconsistent dates", (
   const restored = api.validateBackupPayload({
     format: "quitquest-backup",
     version: 1,
-    state: { profileCompleted: true, quitDate, lastSmokeAt, slips: 1, unknown: "drop me" }
+    state: {
+      profileCompleted: true,
+      quitDate,
+      lastSmokeAt,
+      slips: 1,
+      smokeEvents: [{ timestamp: lastSmokeAt, count: 2 }],
+      unknown: "drop me"
+    }
   }, new Date("2026-12-09T12:00:00.000Z").getTime());
   assert.equal(restored.lastSmokeAt, lastSmokeAt);
+  assert.equal(restored.smokeEvents[0].count, 2);
   assert.equal(Object.hasOwn(restored, "unknown"), false);
 
   assert.throws(() => api.validateBackupPayload({
@@ -159,15 +226,25 @@ test("backup validation restores known fields and rejects inconsistent dates", (
     version: 1,
     state: { profileCompleted: true, quitDate, lastSmokeAt: "2026-12-08T04:00:00.000Z" }
   }), /before the original quit date/);
+
+  assert.throws(() => api.validateBackupPayload({
+    format: "quitquest-backup",
+    version: 1,
+    state: { profileCompleted: true, quitDate, smokeEvents: [{ timestamp: "2026-12-10T04:00:00.000Z", count: 1 }] }
+  }, new Date("2026-12-09T12:00:00.000Z").getTime()), /Invalid smoking event date/);
 });
 
-test("the interface exposes streak, profile datetime, and backup controls", () => {
+test("the interface exposes retrospective smoking, patch intervals, and backup controls", () => {
   const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
   const css = fs.readFileSync(path.join(__dirname, "..", "styles.css"), "utf8");
-  for (const id of ["lastSmokeTimer", "lastSmokeAtInput", "backupExport", "backupImport", "backupFileInput"]) {
+  for (const id of [
+    "lastSmokeTimer", "lastSmokeAtInput", "backupExport", "backupImport", "backupFileInput",
+    "slipSheet", "slipDateTimeInput", "slipCountInput", "saveSlipLog",
+    "nrtPatchEndDateTimeInput", "nrtPatchEndUseNowBtn", "activePatchList"
+  ]) {
     assert.match(html, new RegExp(`id=["']${id}["']`));
   }
   assert.match(html, /Estimated Nicotine Reduction/);
-  assert.match(html, /app\.js\?v=20261209-quit-tracking-v2/);
+  assert.match(html, /app\.js\?v=20261209-wear-intervals-v3/);
   assert.match(css, /\.welcome-gate\[hidden\]\s*\{\s*display:\s*none;/);
 });
