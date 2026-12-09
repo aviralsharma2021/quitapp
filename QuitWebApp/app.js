@@ -2,6 +2,7 @@ const STORAGE_KEY = "quitQuestStateV1";
 
 const DEFAULT_STATE = {
   quitDate: "",
+  lastSmokeAt: "",
   streakStartAt: "",
   profileCompleted: false,
   productType: "cigarettes",
@@ -496,6 +497,7 @@ function loadState() {
     merged.smokeLogByDay = normalizeSmokeLogByDay(parsed?.smokeLogByDay);
     merged.dailyActionLog = normalizeDailyActionLog(parsed?.dailyActionLog);
     merged.lastWeeklyReviewDate = isDayKey(parsed?.lastWeeklyReviewDate) ? parsed.lastWeeklyReviewDate : getTodayKey();
+    merged.lastSmokeAt = Number.isFinite(new Date(parsed?.lastSmokeAt || "").getTime()) ? new Date(parsed.lastSmokeAt).toISOString() : "";
     merged.milestoneClaimedAt = normalizeMilestoneClaimedAt(parsed?.milestoneClaimedAt);
     merged.milestoneClaimedXP = normalizeMilestoneClaimedXP(parsed?.milestoneClaimedXP);
     merged.nrtMode = merged.nrtMode === "config" ? "config" : "log";
@@ -772,8 +774,25 @@ function getElapsedDays() {
   return getElapsedHours() / 24;
 }
 
+// A slip changes the uninterrupted abstinence clock, not the original quit date.
+// Older data may include slips without their exact times. Do not guess those.
+function getSmokeFreeStartMs() {
+  const quitMs = getQuitDateMs();
+  if (!Number.isFinite(quitMs)) return NaN;
+  const lastMs = new Date(state.lastSmokeAt || "").getTime();
+  if (Number.isFinite(lastMs)) return Math.max(quitMs, lastMs);
+  return Number(state.slips || 0) > 0 ? NaN : quitMs;
+}
+function getSmokeFreeElapsedMs() {
+  const start = getSmokeFreeStartMs();
+  return Number.isFinite(start) ? Math.max(0, getNow() - start) : 0;
+}
+function getSmokeFreeElapsedHours() { return getSmokeFreeElapsedMs() / 3600000; }
+
 function getCigsAvoided() {
-  return getElapsedDays() * Number(state.dailyConsumption || 0);
+  const expected = getElapsedDays() * Number(state.dailyConsumption || 0);
+  const smoked = Object.values(state.smokeLogByDay || {}).reduce((sum,n) => sum + Math.max(0, Number(n) || 0), 0);
+  return Math.max(0, expected - smoked);
 }
 
 function getMoneySaved() {
@@ -819,7 +838,8 @@ function getCustomPatchLabel(profile) {
 
 function getLogDayKey(log) {
   if (!log?.timestamp) return "";
-  return String(log.timestamp).slice(0, 10);
+  const timestamp = new Date(log.timestamp);
+  return Number.isFinite(timestamp.getTime()) ? localDayKey(timestamp) : "";
 }
 
 function getNRTLogTotalsForDay(dayKey = getTodayKey()) {
@@ -945,10 +965,7 @@ function getTrustScore() {
 }
 
 function getStreakDays() {
-  const streakMs = new Date(state.streakStartAt || "").getTime();
-  if (!Number.isFinite(streakMs)) return 0;
-  const diff = getNow() - streakMs;
-  return Math.max(0, Math.floor(diff / (1000 * 60 * 60 * 24)));
+  return Math.floor(getSmokeFreeElapsedMs() / 86400000);
 }
 
 function formatMoney(n) {
@@ -984,8 +1001,15 @@ function pad(v) {
   return String(v).padStart(2, "0");
 }
 
+function localDayKey(value) {
+  const d = new Date(value);
+  if (!Number.isFinite(d.getTime())) return "";
+  const two = n => String(n).padStart(2, "0");
+  return [d.getFullYear(), two(d.getMonth() + 1), two(d.getDate())].join("-");
+}
+
 function getTodayKey() {
-  return new Date().toISOString().slice(0, 10);
+  return localDayKey(new Date());
 }
 
 function isDayKey(value) {
@@ -1455,9 +1479,7 @@ function applyWeeklySmokingReview(window) {
     const nowISO = new Date().toISOString();
     const xpPenalty = Math.min(Number(state.activeXP || 0), Math.max(80, Math.round(Number(state.activeXP || 0) * 0.35)));
     state.activeXP = Math.max(0, Number(state.activeXP || 0) - xpPenalty);
-    state.quitDate = nowISO;
-    state.streakStartAt = nowISO;
-    summary = `Weekly check (${periodLabel}): smoking logged every day (7/7). New run started and ${xpPenalty} XP reduced.`;
+    summary = `Weekly check (${periodLabel}): smoking logged every day (7/7). Original quit date preserved; ${xpPenalty} XP reduced.`;
     return summary;
   }
 
@@ -1501,6 +1523,7 @@ function runWeeklySmokingReviewIfDue() {
 
 function logSlip() {
   state.slips += 1;
+  state.lastSmokeAt = new Date().toISOString();
   recordSmokeForToday(1);
 
   let summary = "Slip logged for today.";
